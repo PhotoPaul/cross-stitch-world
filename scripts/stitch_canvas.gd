@@ -52,15 +52,18 @@ var error_cell: Vector2i = Vector2i(-1, -1)
 var error_timer: float = 0.0
 
 var font: Font
-var stitch_texture: ImageTexture
-var fabric_texture: ImageTexture
+var stitch_texture: Texture2D
+var fabric_texture: Texture2D
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	font = ThemeDB.fallback_font
-	stitch_texture = _generate_thread_texture(128)
+	if ResourceLoader.exists("res://assets/stitch_thread.jpg"):
+		stitch_texture = load("res://assets/stitch_thread.jpg")
+	else:
+		stitch_texture = _generate_thread_texture(128)
 	fabric_texture = _generate_fabric_texture(128)
 	resized.connect(_on_resized)
 
@@ -431,20 +434,11 @@ func _apply_at_cell(pos: Vector2) -> bool:
 		current_stroke.append([idx, old_val, 0])
 		return true
 
-	# Stitch mode: allow placing mistakes (wrong colors) just like Cross-Stitch World
+	# Stitch mode: ALWAYS allow placing mistakes (wrong colors) just like Cross-Stitch World
 	if old_val == selected_color_id:
 		return false
 	if old_val != 0 and old_val == target_id:
 		return false # Don't overwrite an already-correct stitch
-
-	var wrong_lock := bool(SaveManager.settings.get("wrong_color_lock", false))
-	if target_id != selected_color_id and wrong_lock:
-		if error_cell != cell or error_timer <= 0.05:
-			error_cell = cell
-			error_timer = 0.45
-			emit_signal("wrong_stitch_attempted")
-			queue_redraw()
-		return false
 
 	stitched_grid[idx] = selected_color_id
 	current_stroke.append([idx, old_val, selected_color_id])
