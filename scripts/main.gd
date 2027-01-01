@@ -367,6 +367,7 @@ func _build_stitch_view() -> void:
 	canvas.stitch_changed.connect(_on_stitch_changed)
 	canvas.pattern_completed.connect(_on_pattern_completed)
 	canvas.replay_finished.connect(_on_replay_finished)
+	canvas.finished_art_tapped.connect(_on_finished_art_tapped)
 	canvas.color_auto_picked.connect(_on_color_auto_picked)
 	canvas.wrong_stitch_attempted.connect(_play_error_sfx)
 	stitch_view.add_child(canvas)
@@ -728,6 +729,10 @@ func _on_pattern_completed() -> void:
 	canvas.start_completion_replay()
 
 func _on_replay_finished() -> void:
+	# Stay in full-art admire mode until the user taps once on the canvas
+	pass
+
+func _on_finished_art_tapped() -> void:
 	complete_overlay.visible = true
 
 # ---------------------------------------------------------------------------

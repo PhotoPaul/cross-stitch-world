@@ -4,6 +4,7 @@ extends Control
 signal stitch_changed(stitched_count: int, total_stitches: int, color_counts: Dictionary)
 signal pattern_completed()
 signal replay_finished()
+signal finished_art_tapped()
 signal color_auto_picked(color_id: int)
 signal wrong_stitch_attempted()
 
@@ -17,6 +18,9 @@ var palette_map: Dictionary = {} # color_id -> Dictionary
 
 # Completion timelapse replay state
 var is_replaying: bool = false
+var awaiting_complete_tap: bool = false
+var tap_down_pos: Vector2 = Vector2.ZERO
+var tap_moved: bool = false
 var replay_queue: Array = []
 var replay_cursor: float = 0.0
 var replay_rate: float = 60.0 # stitches per second
@@ -192,6 +196,7 @@ func load_pattern(p: Dictionary, saved_stitched: Array = [], saved_order: Array 
 		stitch_order.clear()
 
 	is_replaying = false
+	awaiting_complete_tap = false
 	replay_queue.clear()
 	replay_pause_timer = 0.0
 
@@ -287,12 +292,14 @@ func _process(delta: float) -> void:
 			dirty = true
 			if new_idx >= replay_queue.size():
 				is_replaying = false
+				awaiting_complete_tap = true
 				emit_signal("replay_finished")
 	if dirty:
 		queue_redraw()
 
 func start_completion_replay() -> void:
 	preview_mode = true
+	awaiting_complete_tap = false
 	fit_to_view(true)
 	replay_queue.clear()
 	var seen: Dictionary = {}
@@ -336,7 +343,12 @@ func _gui_input(event: InputEvent) -> void:
 			return
 		elif mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				if tool_mode == "pan":
+				if awaiting_complete_tap:
+					is_panning = true
+					last_pan_pos = mb.position
+					tap_down_pos = mb.position
+					tap_moved = false
+				elif tool_mode == "pan":
 					is_panning = true
 					last_pan_pos = mb.position
 				else:
@@ -348,6 +360,11 @@ func _gui_input(event: InputEvent) -> void:
 						_emit_stats()
 						queue_redraw()
 			else:
+				if awaiting_complete_tap and not tap_moved and touches.size() < 2:
+					is_panning = false
+					emit_signal("finished_art_tapped")
+					accept_event()
+					return
 				if is_dragging_stitch:
 					_commit_stroke()
 				is_dragging_stitch = false
@@ -359,6 +376,8 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if is_panning:
+			if awaiting_complete_tap and mm.position.distance_to(tap_down_pos) > 18.0:
+				tap_moved = true
 			pan_offset += mm.position - last_pan_pos
 			last_pan_pos = mm.position
 			queue_redraw()
