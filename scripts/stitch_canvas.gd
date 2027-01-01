@@ -761,7 +761,7 @@ func _draw() -> void:
 
 func _draw_cross_stitch(rect: Rect2, col: Color) -> void:
 	# Boost saturation & value slightly so the macro thread texture looks vibrant
-	var vibrant := Color.from_hsv(col.h, minf(1.0, col.s * 1.18), minf(1.0, col.v * 1.14), 1.0)
+	var vibrant := Color.from_hsv(col.h, minf(1.0, col.s * 1.28), minf(1.0, col.v * 1.20), 1.0)
 	if stitch_texture != null:
 		# Expand slightly by 0.5px to prevent hairline seams between zoomed cells
 		draw_texture_rect(stitch_texture, rect.grow(0.5), false, vibrant)

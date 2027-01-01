@@ -153,7 +153,8 @@ static func _load_image_pattern(id: String, title: String, category: String, dif
 		var oid := int(raw_grid[i])
 		if not old_to_new.has(oid):
 			old_to_new[oid] = next_id
-			var c: Color = picked[oid]
+			var raw_c: Color = picked[oid]
+			var c := Color.from_hsv(raw_c.h, minf(1.0, raw_c.s * 1.38), minf(1.0, raw_c.v * 1.22))
 			palette.append({
 				"id": next_id,
 				"symbol": SYMBOLS.substr((next_id - 1) % SYMBOLS.length(), 1),
