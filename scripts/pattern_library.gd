@@ -88,15 +88,32 @@ static func _contrast_32(seed_hue: float = 0.0) -> Array:
 			out.append({"hex": "#" + c.to_html(false), "name": "Tone " + str(i + 1), "code": "HC" + str(i + 1)})
 	return out
 
+const BAYER_4X4 := [
+	 0,  8,  2, 10,
+	12,  4, 14,  6,
+	 3, 11,  1,  9,
+	15,  7, 13,  5,
+]
+
 static func _build_procedural(id: String, title: String, category: String, difficulty: String, w: int, h: int, entries: Array, fn: Callable) -> Dictionary:
 	var pal := _make_palette(entries)
 	var grid: Array = []
 	grid.resize(w * h)
+	var psize := pal.size()
 	for y in range(h):
 		var v := float(y) / float(maxi(1, h - 1))
+		var by := (y & 3) * 4
 		for x in range(w):
 			var u := float(x) / float(maxi(1, w - 1))
-			grid[y * w + x] = clampi(int(fn.call(u, v)), 1, pal.size())
+			var cid := clampi(int(fn.call(u, v)), 1, psize)
+			# Apply 4x4 Bayer ordered dither on non-outline cells to break up flat regions
+			if cid > 2:
+				var threshold := int(BAYER_4X4[by + (x & 3)])
+				if threshold >= 12:
+					cid = ((cid - 3 + 7) % (psize - 2)) + 3
+				elif threshold >= 9:
+					cid = ((cid - 3 + 13) % (psize - 2)) + 3
+			grid[y * w + x] = cid
 	return {
 		"id": id,
 		"title": title,
