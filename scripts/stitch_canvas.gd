@@ -1,0 +1,484 @@
+class_name StitchCanvas
+extends Control
+
+signal stitch_changed(stitched_count: int, total_stitches: int, color_counts: Dictionary)
+signal pattern_completed()
+signal color_auto_picked(color_id: int)
+signal wrong_stitch_attempted()
+
+var pattern: Dictionary = {}
+var grid_w: int = 0
+var grid_h: int = 0
+var target_grid: Array = []
+var stitched_grid: Array = []
+var palette_map: Dictionary = {} # color_id -> Dictionary
+
+var selected_color_id: int = 1
+var tool_mode: String = "stitch" # stitch, pan, erase
+var preview_mode: bool = false
+
+# Camera transform in canvas local coordinates
+var zoom: float = 1.0
+var min_zoom: float = 0.5
+var max_zoom: float = 4.5
+var pan_offset: Vector2 = Vector2.ZERO
+var base_cell_size: float = 48.0
+
+# Undo / Redo stacks of Arrays of [idx, old_val, new_val]
+var undo_stack: Array = []
+var redo_stack: Array = []
+var current_stroke: Array = []
+
+# Pointer / multi-touch state
+var touches: Dictionary = {}
+var is_dragging_stitch: bool = false
+var is_panning: bool = false
+var last_pan_pos: Vector2 = Vector2.ZERO
+var last_pinch_dist: float = 0.0
+var hint_cell: Vector2i = Vector2i(-1, -1)
+var hint_timer: float = 0.0
+var error_cell: Vector2i = Vector2i(-1, -1)
+var error_timer: float = 0.0
+
+var font: Font
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	clip_contents = true
+	font = ThemeDB.fallback_font
+	resized.connect(_on_resized)
+
+func load_pattern(p: Dictionary, saved_stitched: Array = []) -> void:
+	pattern = p
+	grid_w = int(p.get("width", 16))
+	grid_h = int(p.get("height", 16))
+	target_grid = p.get("grid", []).duplicate()
+	palette_map.clear()
+	for entry in p.get("palette", []):
+		palette_map[int(entry["id"])] = entry
+
+	if saved_stitched.size() == grid_w * grid_h:
+		stitched_grid = saved_stitched.duplicate()
+	else:
+		stitched_grid = []
+		stitched_grid.resize(grid_w * grid_h)
+		stitched_grid.fill(0)
+
+	undo_stack.clear()
+	redo_stack.clear()
+	current_stroke.clear()
+	hint_cell = Vector2i(-1, -1)
+	hint_timer = 0.0
+	preview_mode = false
+
+	if p.get("palette", []).size() > 0:
+		selected_color_id = int(p["palette"][0]["id"])
+
+	fit_to_view()
+	_emit_stats()
+	queue_redraw()
+
+func _on_resized() -> void:
+	if grid_w > 0 and grid_h > 0:
+		fit_to_view()
+
+func fit_to_view() -> void:
+	if size.x <= 10 or size.y <= 10 or grid_w <= 0 or grid_h <= 0:
+		return
+	var margin := 48.0
+	var avail_w := maxf(100.0, size.x - margin * 2.0)
+	var avail_h := maxf(100.0, size.y - margin * 2.0)
+	var cw := avail_w / float(grid_w)
+	var ch := avail_h / float(grid_h)
+	base_cell_size = clampf(minf(cw, ch), 20.0, 96.0)
+	zoom = 1.0
+	pan_offset = Vector2.ZERO
+	queue_redraw()
+
+func set_zoom_delta(factor: float) -> void:
+	var new_zoom := clampf(zoom * factor, min_zoom, max_zoom)
+	pan_offset *= (new_zoom / zoom)
+	zoom = new_zoom
+	queue_redraw()
+
+func get_cell_size() -> float:
+	return base_cell_size * zoom
+
+func get_grid_origin() -> Vector2:
+	var cs := get_cell_size()
+	var total := Vector2(grid_w * cs, grid_h * cs)
+	return (size - total) * 0.5 + pan_offset
+
+func screen_to_cell(pos: Vector2) -> Vector2i:
+	var origin := get_grid_origin()
+	var cs := get_cell_size()
+	var rel := pos - origin
+	var cx := int(floor(rel.x / cs))
+	var cy := int(floor(rel.y / cs))
+	return Vector2i(cx, cy)
+
+func _process(delta: float) -> void:
+	var dirty := false
+	if hint_timer > 0.0:
+		hint_timer = maxf(0.0, hint_timer - delta)
+		dirty = true
+	if error_timer > 0.0:
+		error_timer = maxf(0.0, error_timer - delta)
+		dirty = true
+	if dirty:
+		queue_redraw()
+
+func _gui_input(event: InputEvent) -> void:
+	if grid_w <= 0 or grid_h <= 0:
+		return
+
+	# Mouse wheel zoom
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
+			_zoom_at(mb.position, 1.15)
+			accept_event()
+			return
+		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
+			_zoom_at(mb.position, 0.87)
+			accept_event()
+			return
+		elif mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
+			is_panning = mb.pressed
+			last_pan_pos = mb.position
+			accept_event()
+			return
+		elif mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				if tool_mode == "pan":
+					is_panning = true
+					last_pan_pos = mb.position
+				else:
+					is_dragging_stitch = true
+					current_stroke = []
+					_apply_at(mb.position)
+			else:
+				if is_dragging_stitch:
+					_commit_stroke()
+				is_dragging_stitch = false
+				is_panning = false
+			accept_event()
+			return
+
+	if event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if is_panning:
+			pan_offset += mm.position - last_pan_pos
+			last_pan_pos = mm.position
+			queue_redraw()
+			accept_event()
+			return
+		elif is_dragging_stitch and tool_mode != "pan":
+			_apply_at(mm.position)
+			accept_event()
+			return
+
+	# Multi-touch pinch zoom / two-finger pan
+	if event is InputEventScreenTouch:
+		var st := event as InputEventScreenTouch
+		if st.pressed:
+			touches[st.index] = st.position
+			if touches.size() == 2:
+				is_dragging_stitch = false
+				_commit_stroke()
+				var pts := touches.values()
+				last_pinch_dist = pts[0].distance_to(pts[1])
+				last_pan_pos = (pts[0] + pts[1]) * 0.5
+		else:
+			touches.erase(st.index)
+			if touches.size() < 2:
+				last_pinch_dist = 0.0
+	elif event is InputEventScreenDrag:
+		var sd := event as InputEventScreenDrag
+		touches[sd.index] = sd.position
+		if touches.size() == 2:
+			var pts := touches.values()
+			var dist: float = pts[0].distance_to(pts[1])
+			var center: Vector2 = (pts[0] + pts[1]) * 0.5
+			if last_pinch_dist > 10.0:
+				var factor := dist / last_pinch_dist
+				_zoom_at(center, factor)
+			pan_offset += center - last_pan_pos
+			last_pan_pos = center
+			last_pinch_dist = dist
+			queue_redraw()
+			accept_event()
+
+func _zoom_at(screen_pos: Vector2, factor: float) -> void:
+	var new_zoom := clampf(zoom * factor, min_zoom, max_zoom)
+	var ratio := new_zoom / zoom
+	var center := size * 0.5
+	var rel := screen_pos - center - pan_offset
+	pan_offset -= rel * (ratio - 1.0)
+	zoom = new_zoom
+	queue_redraw()
+
+func _apply_at(pos: Vector2) -> void:
+	var cell := screen_to_cell(pos)
+	if cell.x < 0 or cell.y < 0 or cell.x >= grid_w or cell.y >= grid_h:
+		return
+	var idx := cell.y * grid_w + cell.x
+	var target_id := int(target_grid[idx])
+	if target_id == 0:
+		return
+
+	var old_val := int(stitched_grid[idx])
+	if tool_mode == "erase":
+		if old_val == 0:
+			return
+		stitched_grid[idx] = 0
+		current_stroke.append([idx, old_val, 0])
+		_emit_stats()
+		queue_redraw()
+		return
+
+	# Stitch mode
+	if old_val == target_id:
+		return
+
+	var wrong_lock := bool(SaveManager.settings.get("wrong_color_lock", true))
+	if target_id != selected_color_id:
+		if wrong_lock:
+			if error_cell != cell or error_timer <= 0.05:
+				error_cell = cell
+				error_timer = 0.45
+				emit_signal("wrong_stitch_attempted")
+				queue_redraw()
+			return
+		else:
+			selected_color_id = target_id
+			emit_signal("color_auto_picked", target_id)
+
+	stitched_grid[idx] = target_id
+	current_stroke.append([idx, old_val, target_id])
+	if hint_cell == cell:
+		hint_cell = Vector2i(-1, -1)
+		hint_timer = 0.0
+	_emit_stats()
+	queue_redraw()
+
+func _commit_stroke() -> void:
+	if current_stroke.is_empty():
+		return
+	undo_stack.append(current_stroke.duplicate())
+	redo_stack.clear()
+	current_stroke.clear()
+	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h)
+	_check_complete()
+
+func undo() -> void:
+	if undo_stack.is_empty():
+		return
+	var stroke: Array = undo_stack.pop_back()
+	for change in stroke:
+		stitched_grid[int(change[0])] = int(change[1])
+	redo_stack.append(stroke)
+	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h)
+	_emit_stats()
+	queue_redraw()
+
+func redo() -> void:
+	if redo_stack.is_empty():
+		return
+	var stroke: Array = redo_stack.pop_back()
+	for change in stroke:
+		stitched_grid[int(change[0])] = int(change[2])
+	undo_stack.append(stroke)
+	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h)
+	_emit_stats()
+	queue_redraw()
+
+func find_hint() -> void:
+	# Find an unstitched cell matching selected_color_id
+	var found := Vector2i(-1, -1)
+	for y in range(grid_h):
+		for x in range(grid_w):
+			var idx := y * grid_w + x
+			if int(target_grid[idx]) == selected_color_id and int(stitched_grid[idx]) == 0:
+				found = Vector2i(x, y)
+				break
+		if found.x >= 0:
+			break
+	if found.x < 0:
+		# Fallback to any unstitched cell
+		for y in range(grid_h):
+			for x in range(grid_w):
+				var idx := y * grid_w + x
+				if int(target_grid[idx]) > 0 and int(stitched_grid[idx]) == 0:
+					found = Vector2i(x, y)
+					selected_color_id = int(target_grid[idx])
+					emit_signal("color_auto_picked", selected_color_id)
+					break
+			if found.x >= 0:
+				break
+	if found.x >= 0:
+		hint_cell = found
+		hint_timer = 2.0
+		# Smoothly center on the hint cell
+		var cs := get_cell_size()
+		var cell_center_from_grid := Vector2((found.x + 0.5) * cs, (found.y + 0.5) * cs)
+		var grid_half := Vector2(grid_w * cs * 0.5, grid_h * cs * 0.5)
+		pan_offset = grid_half - cell_center_from_grid
+		queue_redraw()
+
+func reset_progress() -> void:
+	stitched_grid.fill(0)
+	undo_stack.clear()
+	redo_stack.clear()
+	SaveManager.delete_progress(String(pattern.get("id", "")))
+	_emit_stats()
+	queue_redraw()
+
+func _emit_stats() -> void:
+	var stitched_count := 0
+	var total := 0
+	var counts: Dictionary = {}
+	for entry in palette_map.values():
+		counts[int(entry["id"])] = {"done": 0, "total": 0}
+	for i in range(target_grid.size()):
+		var tid := int(target_grid[i])
+		if tid == 0:
+			continue
+		total += 1
+		counts[tid]["total"] = int(counts[tid]["total"]) + 1
+		if int(stitched_grid[i]) == tid:
+			stitched_count += 1
+			counts[tid]["done"] = int(counts[tid]["done"]) + 1
+	emit_signal("stitch_changed", stitched_count, total, counts)
+
+func _check_complete() -> void:
+	var total := 0
+	var done := 0
+	for i in range(target_grid.size()):
+		var tid := int(target_grid[i])
+		if tid == 0:
+			continue
+		total += 1
+		if int(stitched_grid[i]) == tid:
+			done += 1
+	if total > 0 and done == total:
+		emit_signal("pattern_completed")
+
+func _draw() -> void:
+	var fabric := SaveManager.get_fabric_colors()
+	var bg_col: Color = fabric["bg"]
+	var hole_col: Color = fabric["hole"]
+	var grid_col: Color = fabric["grid"]
+	var grid10_col: Color = fabric["grid10"]
+	var text_col: Color = fabric["text"]
+
+	# Background around canvas
+	draw_rect(Rect2(Vector2.ZERO, size), bg_col.darkened(0.08))
+
+	if grid_w <= 0 or grid_h <= 0:
+		return
+
+	var cs := get_cell_size()
+	var origin := get_grid_origin()
+	var total_size := Vector2(grid_w * cs, grid_h * cs)
+	var pad := maxf(8.0, cs * 0.25)
+
+	# Soft fabric shadow & main Aida cloth square
+	draw_rect(Rect2(origin - Vector2(pad, pad) + Vector2(6, 8), total_size + Vector2(pad * 2, pad * 2)), Color(0, 0, 0, 0.14))
+	draw_rect(Rect2(origin - Vector2(pad, pad), total_size + Vector2(pad * 2, pad * 2)), bg_col)
+
+	var auto_hl := bool(SaveManager.settings.get("auto_highlight", true))
+	var show_grid := bool(SaveManager.settings.get("show_grid", true)) and not preview_mode
+
+	# Draw cells
+	for y in range(grid_h):
+		for x in range(grid_w):
+			var idx := y * grid_w + x
+			var rect := Rect2(origin + Vector2(x * cs, y * cs), Vector2(cs, cs))
+			var tid := int(target_grid[idx])
+			var sid := int(stitched_grid[idx])
+
+			# Aida fabric corner holes
+			if not preview_mode and cs >= 18.0:
+				var hr := maxf(1.2, cs * 0.045)
+				draw_circle(rect.position, hr, hole_col)
+
+			if sid > 0 and palette_map.has(sid):
+				# Stitched X cross-stitch!
+				var col := Color(String(palette_map[sid]["hex"]))
+				_draw_cross_stitch(rect, col)
+			elif tid > 0 and not preview_mode and palette_map.has(tid):
+				var info: Dictionary = palette_map[tid]
+				var is_sel := (tid == selected_color_id)
+				if auto_hl and is_sel:
+					var base_c := Color(String(info["hex"]))
+					draw_rect(rect.grow(-1.0), Color(base_c.r, base_c.g, base_c.b, 0.34))
+				else:
+					draw_rect(rect.grow(-1.0), Color(bg_col.darkened(0.03)))
+
+				# Symbol text
+				if cs >= 14.0:
+					var sym := String(info["symbol"])
+					var fsize := int(clampf(cs * 0.48, 10.0, 32.0))
+					var s_col := text_col
+					if auto_hl and is_sel:
+						s_col = Color("#111111") if bg_col.get_luminance() > 0.5 else Color("#FFFFFF")
+					else:
+						s_col = Color(text_col.r, text_col.g, text_col.b, 0.55)
+					var ts := font.get_string_size(sym, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
+					var tpos := rect.position + Vector2((cs - ts.x) * 0.5, (cs + ts.y * 0.65) * 0.5)
+					draw_string(font, tpos, sym, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, s_col)
+
+	# Hint highlight ring
+	if hint_timer > 0.0 and hint_cell.x >= 0:
+		var hrect := Rect2(origin + Vector2(hint_cell.x * cs, hint_cell.y * cs), Vector2(cs, cs))
+		var pulse := 0.5 + 0.5 * sin(hint_timer * 10.0)
+		draw_rect(hrect.grow(2.0 + pulse * 4.0), Color(1.0, 0.78, 0.12, 0.9), false, 4.0)
+
+	# Error cell flash
+	if error_timer > 0.0 and error_cell.x >= 0:
+		var erect := Rect2(origin + Vector2(error_cell.x * cs, error_cell.y * cs), Vector2(cs, cs))
+		draw_rect(erect, Color(0.9, 0.15, 0.2, error_timer * 0.9), false, 4.0)
+
+	# Grid lines
+	if show_grid:
+		for x in range(grid_w + 1):
+			var px := origin.x + x * cs
+			var is_10 := (x % 10 == 0)
+			draw_line(
+				Vector2(px, origin.y),
+				Vector2(px, origin.y + total_size.y),
+				grid10_col if is_10 else grid_col,
+				2.0 if is_10 else 1.0
+			)
+		for y in range(grid_h + 1):
+			var py := origin.y + y * cs
+			var is_10 := (y % 10 == 0)
+			draw_line(
+				Vector2(origin.x, py),
+				Vector2(origin.x + total_size.x, py),
+				grid10_col if is_10 else grid_col,
+				2.0 if is_10 else 1.0
+			)
+
+func _draw_cross_stitch(rect: Rect2, col: Color) -> void:
+	var cs := rect.size.x
+	var m := cs * 0.12
+	var w := maxf(2.0, cs * 0.26)
+	var p1 := rect.position + Vector2(m, m)
+	var p2 := rect.position + Vector2(cs - m, cs - m)
+	var p3 := rect.position + Vector2(cs - m, m)
+	var p4 := rect.position + Vector2(m, cs - m)
+
+	# Slight dark outline/shadow for thread depth
+	var shadow := col.darkened(0.32)
+	var highlight := col.lightened(0.18)
+
+	# Bottom diagonal (\)
+	draw_line(p1 + Vector2(0, cs * 0.04), p2 + Vector2(0, cs * 0.04), shadow, w * 1.05, true)
+	draw_line(p1, p2, col, w, true)
+
+	# Top diagonal (/)
+	draw_line(p3 + Vector2(0, cs * 0.04), p4 + Vector2(0, cs * 0.04), shadow, w * 1.05, true)
+	draw_line(p3, p4, col, w, true)
+	draw_line(p3, p4, Color(highlight.r, highlight.g, highlight.b, 0.35), w * 0.35, true)

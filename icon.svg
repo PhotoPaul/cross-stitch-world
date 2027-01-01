@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <rect width="128" height="128" rx="24" fill="#F5EFE4"/>
+  <rect x="12" y="12" width="104" height="104" rx="16" fill="none" stroke="#C8B9A6" stroke-width="4" stroke-dasharray="8 6"/>
+  <!-- Cross stitch X's forming a cute heart -->
+  <g stroke-width="6" stroke-linecap="round">
+    <path d="M36 42 L48 54 M48 42 L36 54" stroke="#E04F5F"/>
+    <path d="M52 42 L64 54 M64 42 L52 54" stroke="#E04F5F"/>
+    <path d="M68 42 L80 54 M80 42 L68 54" stroke="#E04F5F"/>
+    <path d="M84 42 L96 54 M96 42 L84 54" stroke="#E04F5F"/>
+    <path d="M28 58 L40 70 M40 58 L28 70" stroke="#D13B4B"/>
+    <path d="M44 58 L56 70 M56 58 L44 70" stroke="#FF7582"/>
+    <path d="M60 58 L72 70 M72 58 L60 70" stroke="#E04F5F"/>
+    <path d="M76 58 L88 70 M88 58 L76 70" stroke="#E04F5F"/>
+    <path d="M92 58 L104 70 M104 58 L92 70" stroke="#D13B4B"/>
+    <path d="M44 74 L56 86 M56 74 L44 86" stroke="#C92E3E"/>
+    <path d="M60 74 L72 86 M72 74 L60 86" stroke="#D13B4B"/>
+    <path d="M76 74 L88 86 M88 74 L76 86" stroke="#C92E3E"/>
+    <path d="M60 90 L72 102 M72 90 L60 102" stroke="#A61E2B"/>
+  </g>
+</svg>
