@@ -25,7 +25,8 @@ var complete_overlay: Control
 var file_dialog: FileDialog
 var photo_cropper: PhotoCropper
 var crop_name_edit: LineEdit
-var crop_grid_size: int = 32
+var crop_grid_w: int = 40
+var crop_grid_h: int = 40
 var crop_max_colors: int = 12
 var crop_size_btns: Array = []
 var crop_color_btns: Array = []
@@ -284,10 +285,12 @@ func _refresh_patterns() -> void:
 
 		var card := PanelContainer.new()
 		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.mouse_filter = Control.MOUSE_FILTER_PASS
 		card.add_theme_stylebox_override("panel", _make_stylebox(UI_CARD, 22, UI_BORDER, 2))
 		gallery_grid.add_child(card)
 
 		var pad := MarginContainer.new()
+		pad.mouse_filter = Control.MOUSE_FILTER_PASS
 		pad.add_theme_constant_override("margin_left", 16)
 		pad.add_theme_constant_override("margin_right", 16)
 		pad.add_theme_constant_override("margin_top", 16)
@@ -295,22 +298,26 @@ func _refresh_patterns() -> void:
 		card.add_child(pad)
 
 		var vbox := VBoxContainer.new()
+		vbox.mouse_filter = Control.MOUSE_FILTER_PASS
 		vbox.add_theme_constant_override("separation", 10)
 		pad.add_child(vbox)
 
 		if pct == 100:
 			var thumb := PatternThumb.new()
+			thumb.mouse_filter = Control.MOUSE_FILTER_PASS
 			thumb.custom_minimum_size = Vector2(220, 220)
 			thumb.setup(p, stitched_arr)
 			vbox.add_child(thumb)
 		else:
 			# Surprise mystery card — hide picture until 100% completed!
 			var mystery := PanelContainer.new()
+			mystery.mouse_filter = Control.MOUSE_FILTER_PASS
 			mystery.custom_minimum_size = Vector2(220, 220)
 			mystery.add_theme_stylebox_override("panel", _make_stylebox(Color("#EAE2D4"), 16, UI_BORDER, 2))
 			vbox.add_child(mystery)
 
 			var m_lbl := Label.new()
+			m_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 			m_lbl.text = "%d × %d" % [int(p["width"]), int(p["height"])]
 			m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			m_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -319,6 +326,7 @@ func _refresh_patterns() -> void:
 			mystery.add_child(m_lbl)
 
 		var t_lbl := Label.new()
+		t_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		t_lbl.text = String(p.get("title", "Pattern")) if pct == 100 else "%d × %d" % [int(p["width"]), int(p["height"])]
 		t_lbl.add_theme_font_size_override("font_size", 30)
 		t_lbl.add_theme_color_override("font_color", UI_TEXT)
@@ -326,12 +334,14 @@ func _refresh_patterns() -> void:
 		vbox.add_child(t_lbl)
 
 		var meta_lbl := Label.new()
+		meta_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 		meta_lbl.text = "%s • %d×%d • %d%%" % [String(p.get("difficulty", "Easy")), int(p["width"]), int(p["height"]), pct]
 		meta_lbl.add_theme_font_size_override("font_size", 22)
 		meta_lbl.add_theme_color_override("font_color", UI_ACCENT if pct == 100 else UI_MUTED)
 		vbox.add_child(meta_lbl)
 
 		var pb := ProgressBar.new()
+		pb.mouse_filter = Control.MOUSE_FILTER_PASS
 		pb.min_value = 0
 		pb.max_value = 100
 		pb.value = pct
@@ -342,10 +352,12 @@ func _refresh_patterns() -> void:
 		vbox.add_child(pb)
 
 		var btn_row := HBoxContainer.new()
+		btn_row.mouse_filter = Control.MOUSE_FILTER_PASS
 		btn_row.add_theme_constant_override("separation", 10)
 		vbox.add_child(btn_row)
 
 		var open_btn := _make_button("Completed ✓" if pct == 100 else ("Continue" if done_count > 0 else "Stitch"), UI_ACCENT if pct < 100 else Color("#3E9A5F"), Color.WHITE, 26, 14)
+		open_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		open_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		open_btn.custom_minimum_size = Vector2(0, 62)
 		open_btn.pressed.connect(func(): _open_pattern(p))
@@ -353,6 +365,7 @@ func _refresh_patterns() -> void:
 
 		if done_count > 0:
 			var rst_btn := _make_button("Reset", UI_BG, UI_TEXT, 22, 14)
+			rst_btn.mouse_filter = Control.MOUSE_FILTER_PASS
 			rst_btn.custom_minimum_size = Vector2(104, 62)
 			rst_btn.pressed.connect(func():
 				SaveManager.delete_progress(pid)
@@ -468,7 +481,12 @@ func _build_stitch_view() -> void:
 	sidebar_timer_lbl.add_theme_color_override("font_color", Color.WHITE)
 	col.add_child(sidebar_timer_lbl)
 
-	# Selected Color Swatch box moved all the way up right under the timer
+	# Top spacer to vertically center the color picker swatch on the sidebar
+	var sp_top := Control.new()
+	sp_top.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(sp_top)
+
+	# Selected Color Swatch box vertically centered on the right sidebar
 	var swatch_btn := Button.new()
 	swatch_btn.custom_minimum_size = Vector2(0, 108)
 	swatch_btn.focus_mode = Control.FOCUS_NONE
@@ -1173,28 +1191,29 @@ func _build_crop_view() -> void:
 	hint.add_theme_color_override("font_color", UI_MUTED)
 	pv.add_child(hint)
 
-	var size_row := HBoxContainer.new()
-	size_row.add_theme_constant_override("separation", 10)
-	pv.add_child(size_row)
+	var size_scroll := ScrollContainer.new()
+	size_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	size_scroll.custom_minimum_size = Vector2(0, 80)
+	pv.add_child(size_scroll)
 
-	var size_lbl := Label.new()
-	size_lbl.text = "Size:"
-	size_lbl.custom_minimum_size = Vector2(90, 0)
-	size_lbl.add_theme_font_size_override("font_size", 24)
-	size_lbl.add_theme_color_override("font_color", UI_TEXT)
-	size_row.add_child(size_lbl)
+	var size_row := HBoxContainer.new()
+	size_row.add_theme_constant_override("separation", 8)
+	size_scroll.add_child(size_row)
 
 	crop_size_btns.clear()
-	for sz in [24, 32, 40]:
-		var btn := _make_button("%d×%d" % [sz, sz], UI_ACCENT if sz == crop_grid_size else UI_BG, Color.WHITE if sz == crop_grid_size else UI_TEXT, 24, 12)
-		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		btn.custom_minimum_size = Vector2(0, 58)
+	for preset in PatternLibrary.SIZE_PRESETS:
+		var pw := int(preset["w"])
+		var ph := int(preset["h"])
+		var is_cur: bool = (pw == crop_grid_w and ph == crop_grid_h)
+		var btn := _make_button(String(preset["label"]), UI_ACCENT if is_cur else UI_BG, Color.WHITE if is_cur else UI_TEXT, 18, 12)
+		btn.custom_minimum_size = Vector2(142, 72)
 		btn.pressed.connect(func():
-			crop_grid_size = sz
+			crop_grid_w = pw
+			crop_grid_h = ph
 			_refresh_crop_option_buttons()
 		)
 		size_row.add_child(btn)
-		crop_size_btns.append({"val": sz, "btn": btn})
+		crop_size_btns.append({"w": pw, "h": ph, "btn": btn})
 
 	var col_row := HBoxContainer.new()
 	col_row.add_theme_constant_override("separation", 10)
@@ -1226,7 +1245,7 @@ func _build_crop_view() -> void:
 
 func _refresh_crop_option_buttons() -> void:
 	for item in crop_size_btns:
-		var is_sel: bool = int(item["val"]) == crop_grid_size
+		var is_sel: bool = (int(item["w"]) == crop_grid_w and int(item["h"]) == crop_grid_h)
 		var btn: Button = item["btn"]
 		btn.add_theme_stylebox_override("normal", _make_stylebox(UI_ACCENT if is_sel else UI_BG, 12, UI_BORDER, 2))
 		btn.add_theme_color_override("font_color", Color.WHITE if is_sel else UI_TEXT)
@@ -1251,17 +1270,18 @@ func _nearest_dmc_index(c: Color, allowed_indices: Array) -> int:
 	return best_idx
 
 func _convert_cropped_photo() -> void:
-	var cropped := photo_cropper.get_cropped_image(crop_grid_size)
+	var cropped := photo_cropper.get_cropped_image(maxi(crop_grid_w, crop_grid_h))
 	if cropped == null:
 		return
+	cropped.resize(crop_grid_w, crop_grid_h, Image.INTERPOLATE_BILINEAR)
 
 	# First pass: count nearest DMC color across all 20 colors
 	var all_idx: Array = []
 	for i in range(PatternLibrary.DMC_PALETTE.size()):
 		all_idx.append(i)
 	var freq: Dictionary = {}
-	for y in range(crop_grid_size):
-		for x in range(crop_grid_size):
+	for y in range(crop_grid_h):
+		for x in range(crop_grid_w):
 			var di := _nearest_dmc_index(cropped.get_pixel(x, y), all_idx)
 			freq[di] = int(freq.get(di, 0)) + 1
 
@@ -1288,8 +1308,8 @@ func _convert_cropped_photo() -> void:
 		next_id += 1
 
 	var grid: Array = []
-	for y in range(crop_grid_size):
-		for x in range(crop_grid_size):
+	for y in range(crop_grid_h):
+		for x in range(crop_grid_w):
 			var di := _nearest_dmc_index(cropped.get_pixel(x, y), kept)
 			grid.append(int(dmc_to_id[di]))
 
@@ -1302,11 +1322,11 @@ func _convert_cropped_photo() -> void:
 		"title": title,
 		"category": "Custom",
 		"difficulty": "Photo",
-		"width": crop_grid_size,
-		"height": crop_grid_size,
+		"width": crop_grid_w,
+		"height": crop_grid_h,
 		"palette": palette,
 		"grid": grid,
-		"total_stitches": crop_grid_size * crop_grid_size,
+		"total_stitches": crop_grid_w * crop_grid_h,
 		"is_custom": true,
 	}
 	var custom := SaveManager.load_custom_patterns()

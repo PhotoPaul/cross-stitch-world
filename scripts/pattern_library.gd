@@ -6,15 +6,26 @@ const SYMBOLS := "123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
 const CATEGORIES := [
 	"All",
 	"In Progress",
-	"Animals",
-	"Nature",
-	"Food",
-	"Mandalas",
-	"Cozy",
+	"Mini / Icon",
+	"Portrait",
+	"Landscape",
+	"Panorama",
+	"Epic",
 	"Custom",
 ]
 
-# DMC-inspired color palette for the custom pattern creator
+# Size presets from the design table (label, width, height)
+const SIZE_PRESETS := [
+	{"label": "Mini 1:1\n40×40", "w": 40, "h": 40},
+	{"label": "Mini 3:4\n50×65", "w": 50, "h": 65},
+	{"label": "Portrait\n120×160", "w": 120, "h": 160},
+	{"label": "Landscape\n160×120", "w": 160, "h": 120},
+	{"label": "Wide 16:9\n240×135", "w": 240, "h": 135},
+	{"label": "Panorama\n250×125", "w": 250, "h": 125},
+	{"label": "Epic 1:1\n250×250", "w": 250, "h": 250},
+]
+
+# DMC-inspired color palette for custom pattern creator & photo converter
 const DMC_PALETTE := [
 	{"code": "310", "name": "Black", "hex": "#1B1B1E"},
 	{"code": "B5200", "name": "Snow White", "hex": "#FFFFFF"},
@@ -45,433 +56,216 @@ static func get_all_patterns() -> Array:
 		list.append(p)
 	return list
 
-static func _make_pattern(id: String, title: String, category: String, difficulty: String, color_map: Dictionary, rows: Array) -> Dictionary:
-	var height := rows.size()
-	var width := 0
-	if height > 0:
-		width = String(rows[0]).length()
-
-	var palette: Array = []
-	var char_to_id: Dictionary = {}
-	var idx := 1
-	for ch in color_map.keys():
-		var info: Dictionary = color_map[ch]
-		var sym := SYMBOLS.substr((idx - 1) % SYMBOLS.length(), 1)
-		palette.append({
-			"id": idx,
-			"symbol": sym,
-			"hex": info["hex"],
-			"name": info.get("name", "Color " + str(idx)),
-			"code": info.get("code", str(100 + idx)),
+static func _make_palette(entries: Array) -> Array:
+	var pal: Array = []
+	for i in range(entries.size()):
+		var e: Dictionary = entries[i]
+		pal.append({
+			"id": i + 1,
+			"symbol": SYMBOLS.substr(i % SYMBOLS.length(), 1),
+			"hex": e["hex"],
+			"name": e["name"],
+			"code": e.get("code", str(100 + i)),
 		})
-		char_to_id[ch] = idx
-		idx += 1
+	return pal
 
+static func _build_procedural(id: String, title: String, category: String, difficulty: String, w: int, h: int, entries: Array, fn: Callable) -> Dictionary:
+	var pal := _make_palette(entries)
 	var grid: Array = []
-	var total_stitches := 0
-	for y in range(height):
-		var row_str := String(rows[y])
-		for x in range(width):
-			var ch := "."
-			if x < row_str.length():
-				ch = row_str.substr(x, 1)
-			var cid := int(char_to_id.get(ch, 0))
-			grid.append(cid)
-			if cid > 0:
-				total_stitches += 1
-
+	grid.resize(w * h)
+	for y in range(h):
+		var v := float(y) / float(maxi(1, h - 1))
+		for x in range(w):
+			var u := float(x) / float(maxi(1, w - 1))
+			grid[y * w + x] = int(fn.call(u, v))
 	return {
 		"id": id,
 		"title": title,
 		"category": category,
 		"difficulty": difficulty,
-		"width": width,
-		"height": height,
-		"palette": palette,
+		"width": w,
+		"height": h,
+		"palette": pal,
 		"grid": grid,
-		"total_stitches": total_stitches,
+		"total_stitches": w * h,
 		"is_custom": false,
 	}
 
+static func _fn_mandala(u: float, v: float) -> int:
+	var dx := u - 0.5
+	var dy := v - 0.5
+	var r := sqrt(dx * dx + dy * dy)
+	var a := atan2(dy, dx)
+	var petals := absf(cos(a * 4.0))
+	if r < 0.08:
+		return 3
+	if r < 0.16 + petals * 0.10:
+		return 4
+	if r < 0.28 + petals * 0.12:
+		return 5
+	if r < 0.42:
+		return 2
+	return 1
+
+static func _fn_tulip(u: float, v: float) -> int:
+	var dx := u - 0.5
+	if v < 0.45:
+		var dy := (v - 0.28) / 0.20
+		var d := sqrt((dx * 2.6) * (dx * 2.6) + dy * dy)
+		if d < 0.55:
+			return 5
+		if d < 0.85:
+			return 4
+	if absf(dx) < 0.04 and v >= 0.42 and v < 0.90:
+		return 2
+	if v > 0.58 and v < 0.88:
+		if absf(dx - (0.88 - v) * 0.7) < 0.08:
+			return 3
+		if absf(dx + (0.88 - v) * 0.7) < 0.08:
+			return 3
+	return 1
+
+static func _fn_moon(u: float, v: float) -> int:
+	var dx := u - 0.5
+	var dy := (v - 0.30) * 1.33
+	var d := sqrt(dx * dx + dy * dy)
+	if d < 0.16:
+		return 3
+	if d < 0.25:
+		return 4
+	if v > 0.72 + 0.08 * sin(u * 12.0):
+		return 5
+	if v > 0.45:
+		return 2
+	return 1
+
+static func _fn_sunset(u: float, v: float) -> int:
+	var ridge1 := 0.58 + 0.10 * sin(u * 7.0 + 0.6)
+	var ridge2 := 0.72 + 0.08 * cos(u * 11.0)
+	if v > ridge2:
+		return 6
+	if v > ridge1:
+		return 5
+	var sd := sqrt((u - 0.5) * (u - 0.5) + (v - 0.42) * (v - 0.42))
+	if sd < 0.14:
+		return 4
+	if v > 0.36:
+		return 3
+	if v > 0.18:
+		return 2
+	return 1
+
+static func _fn_coast(u: float, v: float) -> int:
+	if v > 0.80 + 0.04 * sin(u * 14.0):
+		return 6
+	if v > 0.56:
+		return 5 if (int(floor(v * 35.0 + sin(u * 28.0))) % 2 == 0) else 4
+	if v < 0.25 and absf(sin(u * 9.0) * cos(v * 18.0)) > 0.55:
+		return 3
+	if v > 0.38:
+		return 2
+	return 1
+
+static func _fn_mosaic(u: float, v: float) -> int:
+	var dx := u - 0.5
+	var dy := v - 0.5
+	var r := sqrt(dx * dx + dy * dy)
+	var a := atan2(dy, dx) + PI
+	return (int(floor(r * 10.0 + a * 0.955)) % 6) + 1
+
 static func _built_in_patterns() -> Array:
 	return [
-		_make_pattern(
-			"heart_blossom",
-			"Crimson Heart",
-			"Cozy",
-			"Easy",
-			{
-				"R": {"hex": "#E03A52", "name": "Bright Red", "code": "666"},
-				"D": {"hex": "#A81C32", "name": "Garnet", "code": "815"},
-				"P": {"hex": "#FF8FA3", "name": "Rose Pink", "code": "604"},
-				"W": {"hex": "#FFF5F7", "name": "Highlight", "code": "B5200"},
-			},
+		_build_procedural(
+			"mini_mandala_40",
+			"Compass Mandala",
+			"Mini / Icon",
+			"Mini",
+			40, 40,
 			[
-				"................",
-				"................",
-				"...RRRR..RRRR...",
-				"..RWWPRRRRPPRR..",
-				".RWPRRRRRRRRRDR.",
-				".RPRRRRRRRRRRDR.",
-				".RRRRRRRRRRRRDR.",
-				".RRRRRRRRRRRDR..",
-				"..RRRRRRRRRRDR..",
-				"...RRRRRRRRDR...",
-				"....RRRRRRDR....",
-				".....RRRRDR.....",
-				"......RRDR......",
-				".......DD.......",
-				"................",
-				"................",
-			]
+				{"hex": "#1B4965", "name": "Navy", "code": "311"},
+				{"hex": "#30C2EC", "name": "Sky", "code": "996"},
+				{"hex": "#F7D138", "name": "Gold", "code": "742"},
+				{"hex": "#E31D42", "name": "Ruby", "code": "666"},
+				{"hex": "#FFFFFF", "name": "Snow", "code": "B5200"},
+			],
+			Callable(PatternLibrary, "_fn_mandala")
 		),
-		_make_pattern(
-			"fox_face",
-			"Woodland Fox",
-			"Animals",
-			"Medium",
-			{
-				"O": {"hex": "#E67028", "name": "Pumpkin", "code": "970"},
-				"D": {"hex": "#B54814", "name": "Rust", "code": "920"},
-				"W": {"hex": "#FAF6F0", "name": "Cream", "code": "712"},
-				"B": {"hex": "#231F20", "name": "Black", "code": "310"},
-				"P": {"hex": "#F29CA3", "name": "Inner Ear", "code": "604"},
-			},
+		_build_procedural(
+			"mini_tulip_50x65",
+			"Emerald Tulip",
+			"Mini / Icon",
+			"Mini",
+			50, 65,
 			[
-				"..DD........DD..",
-				"..DOD......DOD..",
-				"..DPOD....DOPD..",
-				"..DOOODDDDOOOD..",
-				"..DOOOOOOOOOOD..",
-				".DOOOOOOOOOOOOD.",
-				".DOOOOBOOBOOOOD.",
-				".DOWOOOOOOOOOWD.",
-				".DWWWOObbOOWWWD.",
-				"..WWWWOBBWWWW...",
-				"...WWWWBBWWWW...",
-				"....WWWWWWWW....",
-				".....WWWWWW.....",
-				"......WWWW......",
-				"................",
-				"................",
-			].map(func(s): return s.replace("b", "O"))
+				{"hex": "#F5ECD7", "name": "Cream", "code": "712"},
+				{"hex": "#2D6326", "name": "Stem", "code": "700"},
+				{"hex": "#7FB335", "name": "Leaf", "code": "906"},
+				{"hex": "#E24874", "name": "Rose", "code": "602"},
+				{"hex": "#FF9EB0", "name": "Blush", "code": "604"},
+			],
+			Callable(PatternLibrary, "_fn_tulip")
 		),
-		_make_pattern(
-			"mushroom_cottage",
-			"Toadstool",
-			"Nature",
-			"Easy",
-			{
-				"R": {"hex": "#D9383A", "name": "Poppy Red", "code": "666"},
-				"D": {"hex": "#9C1E26", "name": "Deep Red", "code": "817"},
-				"W": {"hex": "#FFF9F0", "name": "Ivory", "code": "712"},
-				"C": {"hex": "#E8D5B7", "name": "Stem Tan", "code": "738"},
-				"G": {"hex": "#5DA048", "name": "Moss Green", "code": "702"},
-				"E": {"hex": "#3B7030", "name": "Forest", "code": "700"},
-			},
+		_build_procedural(
+			"portrait_moon_120x160",
+			"Lantern Moon",
+			"Portrait",
+			"Portrait",
+			120, 160,
 			[
-				"......RRRR......",
-				"....RRRWRRRR....",
-				"...RWWWRRRRRR...",
-				"..RRRRRRRRWWRR..",
-				".RRRRWWRRRRWWRR.",
-				".RRRRRRRRRRRRRR.",
-				"DRRRWWRRRRRRWRRD",
-				"DRRRRRRRRRRRRRRD",
-				".DDDDDDDDDDDDDD.",
-				".....CCCCCC.....",
-				".....CWCCCC.....",
-				".....CCCCCC.....",
-				"....CCCCCCCC....",
-				"..GGGCCCCCCGGG..",
-				".EEGGGGGGGGGGEE.",
-				".EEEEEEEEEEEEEE.",
-			]
+				{"hex": "#1B2A49", "name": "Midnight", "code": "311"},
+				{"hex": "#304C89", "name": "Indigo", "code": "798"},
+				{"hex": "#FDE74C", "name": "Moon", "code": "307"},
+				{"hex": "#F78B13", "name": "Glow", "code": "970"},
+				{"hex": "#2D4F2B", "name": "Pine", "code": "700"},
+			],
+			Callable(PatternLibrary, "_fn_moon")
 		),
-		_make_pattern(
-			"cozy_coffee",
-			"Morning Brew",
-			"Food",
-			"Easy",
-			{
-				"S": {"hex": "#C8D3DC", "name": "Steam", "code": "318"},
-				"T": {"hex": "#3E9CA8", "name": "Teal Cup", "code": "3809"},
-				"D": {"hex": "#256770", "name": "Dark Teal", "code": "3808"},
-				"W": {"hex": "#FFFFFF", "name": "Cup Shine", "code": "B5200"},
-				"B": {"hex": "#5E3A24", "name": "Espresso", "code": "898"},
-				"C": {"hex": "#D99A5B", "name": "Crema", "code": "434"},
-			},
+		_build_procedural(
+			"landscape_sunset_160x120",
+			"Alpine Sunset",
+			"Landscape",
+			"Landscape",
+			160, 120,
 			[
-				".....S...S......",
-				"......S...S.....",
-				".....S...S......",
-				"................",
-				"..DDDDDDDDDD....",
-				"..DTTBCCCBTDD...",
-				"..DTWTTTTTTTD...",
-				"..DTWTTTTTTTDTT.",
-				"..DTWTTTTTTTD.DT",
-				"..DTWTTTTTTTD.DT",
-				"..DTTTTTTTTTDTT.",
-				"...DTTTTTTTDD...",
-				"....DDDDDDDD....",
-				"..TTTTTTTTTTTT..",
-				".DDDDDDDDDDDDDD.",
-				"................",
-			]
+				{"hex": "#803A6B", "name": "Dusk", "code": "552"},
+				{"hex": "#E24874", "name": "Coral", "code": "602"},
+				{"hex": "#F78B13", "name": "Amber", "code": "970"},
+				{"hex": "#FFBC3B", "name": "Sun", "code": "742"},
+				{"hex": "#2B3A67", "name": "Ridge", "code": "311"},
+				{"hex": "#1B1B1E", "name": "Peak", "code": "310"},
+			],
+			Callable(PatternLibrary, "_fn_sunset")
 		),
-		_make_pattern(
-			"sunflower",
-			"Golden Sunflower",
-			"Nature",
-			"Medium",
-			{
-				"Y": {"hex": "#F7D138", "name": "Sunflower", "code": "743"},
-				"O": {"hex": "#E89B1C", "name": "Marigold", "code": "741"},
-				"B": {"hex": "#5A3317", "name": "Seed Brown", "code": "898"},
-				"L": {"hex": "#8B5A2B", "name": "Tan Seed", "code": "434"},
-				"G": {"hex": "#569A44", "name": "Leaf Green", "code": "702"},
-				"D": {"hex": "#2D6326", "name": "Stem Green", "code": "700"},
-			},
+		_build_procedural(
+			"panorama_coast_250x125",
+			"Coastal Horizon",
+			"Panorama",
+			"Panorama",
+			250, 125,
 			[
-				"......YYYY......",
-				"....YYOYYOYY....",
-				"..YYOYYYYYYOYY..",
-				".YYOYYBBBBYYOYY.",
-				".YOYYBLBLBLYYOY.",
-				"YYOYBBLBLBLBYOYY",
-				"YYOYBLBBBBBLYOYY",
-				".YOYYBLBLBLYYOY.",
-				".YYOYYBBBBYYOYY.",
-				"..YYOYYYYYYOYY..",
-				"....YYOYYOYY....",
-				"......YGGY......",
-				"..GGGG.GD.GGGG..",
-				"...GGG.GD.GGG...",
-				".......GD.......",
-				".......DD.......",
-			]
+				{"hex": "#30C2EC", "name": "Sky", "code": "996"},
+				{"hex": "#8AD0E6", "name": "Mist", "code": "995"},
+				{"hex": "#FFFFFF", "name": "Cloud", "code": "B5200"},
+				{"hex": "#1C5066", "name": "Ocean", "code": "311"},
+				{"hex": "#466A8E", "name": "Wave", "code": "798"},
+				{"hex": "#FBD5BB", "name": "Sand", "code": "945"},
+			],
+			Callable(PatternLibrary, "_fn_coast")
 		),
-		_make_pattern(
-			"lucky_cat",
-			"Kitten",
-			"Animals",
-			"Easy",
-			{
-				"G": {"hex": "#8C96A4", "name": "Gray Fur", "code": "414"},
-				"D": {"hex": "#545C68", "name": "Charcoal", "code": "317"},
-				"W": {"hex": "#F7F8FA", "name": "White", "code": "B5200"},
-				"P": {"hex": "#F298A8", "name": "Blush Pink", "code": "604"},
-				"B": {"hex": "#1B1B1E", "name": "Eyes", "code": "310"},
-				"R": {"hex": "#E04054", "name": "Collar", "code": "666"},
-			},
+		_build_procedural(
+			"epic_mosaic_250x250",
+			"Prism Mosaic",
+			"Epic",
+			"Epic",
+			250, 250,
 			[
-				"..DD........DD..",
-				"..DGD......DGD..",
-				"..DPGD....DGPD..",
-				"..DGGGGGGGGGGD..",
-				"..DGDDGGGGDDGD..",
-				".DGGGGGGGGGGGGD.",
-				".DGGWBGGGGGWGGD.",
-				".DGWWGGGGGGWWGD.",
-				".DGGGGPPPPGGGGD.",
-				"..DGGGGWWGGGGD..",
-				"...DRRRRRRRRD...",
-				"...DGGWWWWGGD...",
-				"...DGWWWWWWGD...",
-				"...DGGWWWWGGD...",
-				"...DDGGGGGGDD...",
-				"....DDDDDDDD....",
-			]
-		),
-		_make_pattern(
-			"pixel_strawberry",
-			"Sweet Berry",
-			"Food",
-			"Easy",
-			{
-				"G": {"hex": "#4E9A3E", "name": "Leaf", "code": "702"},
-				"D": {"hex": "#2A6620", "name": "Dark Leaf", "code": "700"},
-				"R": {"hex": "#E32944", "name": "Berry Red", "code": "666"},
-				"C": {"hex": "#B5152F", "name": "Deep Red", "code": "817"},
-				"Y": {"hex": "#FCE068", "name": "Seeds", "code": "307"},
-				"W": {"hex": "#FF9EB0", "name": "Shine", "code": "604"},
-			},
-			[
-				"......DD........",
-				".....DGGD.......",
-				"...GGGGGGGGGG...",
-				"..DGGDGGGGDGGD..",
-				"..CCRRRRRRRRCC..",
-				".CRWRRRYRRRRRRC.",
-				".CRWRRRRRRYRRRC.",
-				".CRRYRRRRRRRRRC.",
-				".CRRRRRRYRRRYRC.",
-				"..CRRRRYRRRRRC..",
-				"..CRRRYRRRRYRC..",
-				"...CRRRRRRRRC...",
-				"....CRRYRRRC....",
-				".....CRRRRC.....",
-				"......CCCC......",
-				"................",
-			]
-		),
-		_make_pattern(
-			"mini_mandala",
-			"Lotus Mandala",
-			"Mandalas",
-			"Medium",
-			{
-				"P": {"hex": "#7D3C98", "name": "Royal Purple", "code": "552"},
-				"L": {"hex": "#BB8FCE", "name": "Lavender", "code": "210"},
-				"T": {"hex": "#2E9BA8", "name": "Teal", "code": "3809"},
-				"G": {"hex": "#F4C542", "name": "Gold", "code": "742"},
-				"C": {"hex": "#E94E77", "name": "Rose", "code": "602"},
-			},
-			[
-				".......TT.......",
-				"......TGGT......",
-				".....TPPPPT.....",
-				"....TPLCCPLT....",
-				"...TPLCGGLPLT...",
-				"..TPLCGGGGCLPT..",
-				".TPLCGPGGPGCLPT.",
-				"TGPCGGPGGPGGCPGT",
-				"TGPCGGPGGPGGCPGT",
-				".TPLCGPGGPGCLPT.",
-				"..TPLCGGGGCLPT..",
-				"...TPLCGGLPLT...",
-				"....TPLCCPLT....",
-				".....TPPPPT.....",
-				"......TGGT......",
-				".......TT.......",
-			]
-		),
-		_make_pattern(
-			"cobalt_mandala",
-			"Nordic Star",
-			"Mandalas",
-			"Medium",
-			{
-				"N": {"hex": "#1B4965", "name": "Navy", "code": "311"},
-				"B": {"hex": "#4582B5", "name": "Delft Blue", "code": "798"},
-				"S": {"hex": "#8AD0E6", "name": "Sky Blue", "code": "996"},
-				"W": {"hex": "#FFFFFF", "name": "Snow", "code": "B5200"},
-				"G": {"hex": "#E8B931", "name": "Amber", "code": "742"},
-			},
-			[
-				".......NN.......",
-				"......NSSN......",
-				"..NN..NBBN..NN..",
-				"..NSNNBWWBNNSM..".replace("M", "S"),
-				"...NBBWWWWBBN...",
-				"...NBWGGGGWBN...",
-				".NNBWGNNNNNGWNN.",
-				"NSBWGNNWWWNNGWBS",
-				"NSBWGNNWWWNNGWBS",
-				".NNBWGNNNNNGWNN.",
-				"...NBWGGGGWBN...",
-				"...NBBWWWWBBN...",
-				"..NSNNBWWBNNSM..".replace("M", "S"),
-				"..NN..NBBN..NN..",
-				"......NSSN......",
-				".......NN.......",
-			]
-		),
-		_make_pattern(
-			"cozy_house",
-			"Cottage",
-			"Cozy",
-			"Medium",
-			{
-				"R": {"hex": "#C84B31", "name": "Roof Tile", "code": "920"},
-				"D": {"hex": "#8F2D1D", "name": "Dark Roof", "code": "817"},
-				"W": {"hex": "#F5ECD7", "name": "Stucco", "code": "712"},
-				"B": {"hex": "#6E473B", "name": "Timber", "code": "898"},
-				"Y": {"hex": "#FFD66B", "name": "Window", "code": "742"},
-				"G": {"hex": "#5DA048", "name": "Garden", "code": "702"},
-			},
-			[
-				"..........BB....",
-				".......RR.BB....",
-				"......RRRRBB....",
-				".....RRRRRRD....",
-				"....RRRRRRRRD...",
-				"...RRRRRRRRRRD..",
-				"..RRRRRRRRRRRRD.",
-				".DDDDDDDDDDDDDD.",
-				"..WWBWWWWWWBWW..",
-				"..WWBYYWWYYBWW..",
-				"..WWBYYWWYYBWW..",
-				"..WWWWBBBBWWWW..",
-				"..WWWWBYYBWWWW..",
-				"..WWWWBYYBWWWW..",
-				".GGGGGBBBBGGGGG.",
-				".GGGGGGGGGGGGGG.",
-			]
-		),
-		_make_pattern(
-			"blue_whale",
-			"Ocean Whale",
-			"Animals",
-			"Easy",
-			{
-				"B": {"hex": "#2B6CB0", "name": "Ocean Blue", "code": "798"},
-				"D": {"hex": "#1A4373", "name": "Deep Sea", "code": "311"},
-				"S": {"hex": "#84C5E8", "name": "Spray", "code": "996"},
-				"W": {"hex": "#F2F7FA", "name": "Belly", "code": "B5200"},
-				"K": {"hex": "#1B1B1E", "name": "Eye", "code": "310"},
-			},
-			[
-				".....S...S......",
-				"....S.S.S.S.....",
-				"......S.S.......",
-				".......S........",
-				"....BBBBBBBB....",
-				"..BBDDDBBBBBB...",
-				".BDDDDDBBBBBBB..",
-				".BDKBBBBBWWWWB.D",
-				".BWWWWWWWWWWWBDD",
-				"..WWWWWWWWWWWDD.",
-				"...BBBBBBBBBBB..",
-				"....DDDDDDDDD...",
-				"SS.SS.SS.SS.SS.S",
-				".SS.SS.SS.SS.SS.",
-				"................",
-				"................",
-			]
-		),
-		_make_pattern(
-			"cupcake",
-			"Cherry Cupcake",
-			"Food",
-			"Easy",
-			{
-				"R": {"hex": "#E32944", "name": "Cherry", "code": "666"},
-				"P": {"hex": "#FF8FB1", "name": "Frosting", "code": "604"},
-				"W": {"hex": "#FFF0F5", "name": "Swirl", "code": "B5200"},
-				"S": {"hex": "#5BC0EB", "name": "Sprinkle", "code": "996"},
-				"Y": {"hex": "#FDE74C", "name": "Sprinkle Y", "code": "307"},
-				"T": {"hex": "#C68B59", "name": "Wrapper", "code": "434"},
-				"D": {"hex": "#8C5A32", "name": "Shade", "code": "898"},
-			},
-			[
-				".......RR.......",
-				"......RRRR......",
-				"......WWWW......",
-				"....WWPPPPWW....",
-				"...PPPSPPYPPP...",
-				"..PPWPPPPPWPWP..",
-				"..PYPPPPPSPPPP..",
-				".PPPPPPPPPPPPPP.",
-				".DTWDTWDTWDTWDT.",
-				"..TDTWDTWDTWDT..",
-				"..TDTWDTWDTWDT..",
-				"...TDTWDTWDTD...",
-				"...TDTWDTWDTD...",
-				"....DDDDDDDD....",
-				"................",
-				"................",
-			]
+				{"hex": "#1B4965", "name": "Navy", "code": "311"},
+				{"hex": "#30C2EC", "name": "Cyan", "code": "996"},
+				{"hex": "#7FB335", "name": "Lime", "code": "906"},
+				{"hex": "#FFBC3B", "name": "Gold", "code": "742"},
+				{"hex": "#E31D42", "name": "Ruby", "code": "666"},
+				{"hex": "#803A6B", "name": "Plum", "code": "552"},
+			],
+			Callable(PatternLibrary, "_fn_mosaic")
 		),
 	]
