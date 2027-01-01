@@ -493,32 +493,37 @@ func _build_stitch_view() -> void:
 	sidebar_count_lbl.add_theme_constant_override("outline_size", 4)
 	sidebar_swatch_panel.add_child(sidebar_count_lbl)
 
-	# Tools row: Needle (Stitch) | Undo | Redo
+	# Tools row: Needle (Stitch) | Seam Ripper (Unstitch Mistakes) | Undo | Redo
 	var tool_row := HBoxContainer.new()
-	tool_row.add_theme_constant_override("separation", 10)
+	tool_row.add_theme_constant_override("separation", 8)
 	col.add_child(tool_row)
 
-	mode_stitch_btn = _make_button("✎", Color("#FFF8D6"), Color("#1F2A3A"), 40, 8)
+	mode_stitch_btn = _make_button("✎", Color("#FFF8D6"), Color("#1F2A3A"), 36, 8)
 	mode_stitch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_stitch_btn.custom_minimum_size = Vector2(0, 86)
+	mode_stitch_btn.custom_minimum_size = Vector2(0, 82)
 	mode_stitch_btn.pressed.connect(func(): _set_tool_mode("stitch"))
 	tool_row.add_child(mode_stitch_btn)
 
-	var undo_btn := _make_button("↶", Color("#446897"), Color.WHITE, 42, 8)
+	mode_erase_btn = _make_button("✂", Color("#446897"), Color.WHITE, 36, 8)
+	mode_erase_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_erase_btn.custom_minimum_size = Vector2(0, 82)
+	mode_erase_btn.pressed.connect(func(): _set_tool_mode("erase"))
+	tool_row.add_child(mode_erase_btn)
+
+	var undo_btn := _make_button("↶", Color("#446897"), Color.WHITE, 38, 8)
 	undo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	undo_btn.custom_minimum_size = Vector2(0, 86)
+	undo_btn.custom_minimum_size = Vector2(0, 82)
 	undo_btn.pressed.connect(func(): canvas.undo())
 	tool_row.add_child(undo_btn)
 
-	var redo_btn := _make_button("↷", Color("#446897"), Color.WHITE, 42, 8)
+	var redo_btn := _make_button("↷", Color("#446897"), Color.WHITE, 38, 8)
 	redo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	redo_btn.custom_minimum_size = Vector2(0, 86)
+	redo_btn.custom_minimum_size = Vector2(0, 82)
 	redo_btn.pressed.connect(func(): canvas.redo())
 	tool_row.add_child(redo_btn)
 
 	# Keep hidden refs so existing helper calls remain safe
 	mode_pan_btn = _make_button("Pan", UI_BG, UI_TEXT, 22, 8)
-	mode_erase_btn = _make_button("Erase", UI_BG, UI_TEXT, 22, 8)
 	preview_btn = _make_button("👁", UI_BG, UI_TEXT, 22, 8)
 
 	# Zoom section

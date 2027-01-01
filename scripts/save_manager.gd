@@ -9,7 +9,7 @@ static var settings: Dictionary = {
 	"sound": false,
 	"haptics": false,
 	"auto_highlight": true,
-	"wrong_color_lock": true,
+	"wrong_color_lock": false,
 	"fabric_theme": "cream", # cream, white, linen, dark
 	"show_grid": true,
 }

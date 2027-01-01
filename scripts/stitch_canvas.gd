@@ -53,13 +53,39 @@ var error_timer: float = 0.0
 
 var font: Font
 var stitch_texture: ImageTexture
+var fabric_texture: ImageTexture
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+	texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	font = ThemeDB.fallback_font
 	stitch_texture = _generate_thread_texture(128)
+	fabric_texture = _generate_fabric_texture(128)
 	resized.connect(_on_resized)
+
+func _generate_fabric_texture(sz: int) -> ImageTexture:
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var inv := 1.0 / float(sz)
+	for y in range(sz):
+		var v := float(y) * inv
+		for x in range(sz):
+			var u := float(x) * inv
+			# Woven Aida basket-weave warp & weft threads (4x4 per cell)
+			var wx := sin(u * TAU * 8.0) * 0.5 + 0.5
+			var wy := sin(v * TAU * 8.0) * 0.5 + 0.5
+			var checker := 1.0 if ((int(floor(u * 4.0)) + int(floor(v * 4.0))) % 2 == 0) else 0.0
+			var weave := lerpf(wx, wy, checker)
+			# Subtle fiber noise
+			var grain := 0.96 + 0.04 * sin(u * 173.0 + v * 91.0) * cos(v * 149.0 - u * 67.0)
+			# Corner Aida pinhole recess
+			var du := minf(u, 1.0 - u)
+			var dv := minf(v, 1.0 - v)
+			var hole := smoothstep(0.03, 0.11, sqrt(du * du + dv * dv))
+			var lum := (0.86 + weave * 0.12) * grain * lerpf(0.76, 1.0, hole)
+			lum = clampf(lum, 0.65, 1.0)
+			img.set_pixel(x, y, Color(lum, lum, lum, 1.0))
+	return ImageTexture.create_from_image(img)
 
 func _generate_thread_texture(sz: int) -> ImageTexture:
 	# 1) Build a heightfield representing a plump, overlapping cross-stitch
@@ -405,26 +431,24 @@ func _apply_at_cell(pos: Vector2) -> bool:
 		current_stroke.append([idx, old_val, 0])
 		return true
 
-	# Stitch mode
-	if old_val == target_id:
+	# Stitch mode: allow placing mistakes (wrong colors) just like Cross-Stitch World
+	if old_val == selected_color_id:
+		return false
+	if old_val != 0 and old_val == target_id:
+		return false # Don't overwrite an already-correct stitch
+
+	var wrong_lock := bool(SaveManager.settings.get("wrong_color_lock", false))
+	if target_id != selected_color_id and wrong_lock:
+		if error_cell != cell or error_timer <= 0.05:
+			error_cell = cell
+			error_timer = 0.45
+			emit_signal("wrong_stitch_attempted")
+			queue_redraw()
 		return false
 
-	var wrong_lock := bool(SaveManager.settings.get("wrong_color_lock", true))
-	if target_id != selected_color_id:
-		if wrong_lock:
-			if error_cell != cell or error_timer <= 0.05:
-				error_cell = cell
-				error_timer = 0.45
-				emit_signal("wrong_stitch_attempted")
-				queue_redraw()
-			return false
-		else:
-			selected_color_id = target_id
-			emit_signal("color_auto_picked", target_id)
-
-	stitched_grid[idx] = target_id
-	current_stroke.append([idx, old_val, target_id])
-	if not stitch_order.has(idx):
+	stitched_grid[idx] = selected_color_id
+	current_stroke.append([idx, old_val, selected_color_id])
+	if selected_color_id == target_id and not stitch_order.has(idx):
 		stitch_order.append(idx)
 	if hint_cell == cell:
 		hint_cell = Vector2i(-1, -1)
@@ -575,13 +599,19 @@ func _draw() -> void:
 				draw_circle(rect.position, hr, hole_col)
 
 			if sid > 0 and palette_map.has(sid):
-				# Stitched X cross-stitch!
+				# Stitched full-coverage 2.5D cross-stitch!
 				var col := Color(String(palette_map[sid]["hex"]))
 				_draw_cross_stitch(rect, col)
+				# Subtle mistake marker if wrong color was stitched
+				if not preview_mode and sid != tid:
+					draw_rect(rect.grow(-1.5), Color(0.95, 0.18, 0.18, 0.85), false, maxf(2.0, cs * 0.08))
 			elif tid > 0 and not preview_mode and palette_map.has(tid):
 				var info: Dictionary = palette_map[tid]
 				var is_sel := (tid == selected_color_id)
-				if auto_hl and is_sel:
+				if fabric_texture != null:
+					var f_tint := bg_col.darkened(0.10) if (auto_hl and is_sel) else bg_col
+					draw_texture_rect(fabric_texture, rect, false, f_tint)
+				elif auto_hl and is_sel:
 					var base_c := Color(String(info["hex"]))
 					draw_rect(rect.grow(-1.0), Color(base_c.r, base_c.g, base_c.b, 0.34))
 				else:
