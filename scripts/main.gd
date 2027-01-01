@@ -703,8 +703,20 @@ func _build_palette_bar(pal: Array) -> void:
 			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 			tr.set_anchors_preset(Control.PRESET_FULL_RECT)
 			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			tr.show_behind_parent = true
 			btn.add_child(tr)
+
+		var lbl := Label.new()
+		lbl.text = sym + "\n0"
+		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lbl.add_theme_font_size_override("font_size", 32)
+		lbl.add_theme_color_override("font_color", text_col)
+		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		lbl.add_theme_constant_override("outline_size", 5)
+		btn.add_child(lbl)
+		btn.text = ""
 		btn.button_down.connect(func():
 			picker_holding_cid = cid
 			picker_hold_time = 0.0
@@ -725,7 +737,7 @@ func _build_palette_bar(pal: Array) -> void:
 				canvas.queue_redraw()
 		)
 		palette_grid.add_child(btn)
-		palette_buttons[cid] = {"btn": btn, "col": col, "sym": sym, "text_col": text_col}
+		palette_buttons[cid] = {"btn": btn, "lbl": lbl, "col": col, "sym": sym, "text_col": text_col}
 	_update_palette_selection()
 
 func _refresh_sidebar_swatch(cid: int) -> void:
@@ -740,21 +752,25 @@ func _refresh_sidebar_swatch(cid: int) -> void:
 	if sidebar_swatch_tex:
 		sidebar_swatch_tex.modulate = info["col"]
 	if sidebar_count_lbl:
-		var lines := btn.text.split("\n")
-		if lines.size() >= 2:
-			sidebar_count_lbl.text = lines[1]
+		if info.has("lbl") and info["lbl"] != null:
+			var l_lines := String(info["lbl"].text).split("\n")
+			if l_lines.size() >= 2:
+				sidebar_count_lbl.text = l_lines[1]
+		else:
+			var lines := btn.text.split("\n")
+			if lines.size() >= 2:
+				sidebar_count_lbl.text = lines[1]
 
 func _update_palette_selection() -> void:
 	for cid in palette_buttons.keys():
 		var info: Dictionary = palette_buttons[cid]
 		var btn: Button = info["btn"]
-		var col: Color = info["col"]
 		var is_sel: bool = (cid == canvas.selected_color_id)
-		var border_col := UI_ACCENT if is_sel else Color(0, 0, 0, 0.25)
+		var border_col := Color("#F2D649") if is_sel else Color(1, 1, 1, 0.45)
 		var bw := 6 if is_sel else 2
-		btn.add_theme_stylebox_override("normal", _make_stylebox(col, 20, border_col, bw))
-		btn.add_theme_stylebox_override("hover", _make_stylebox(col.lightened(0.06), 20, UI_ACCENT, 6))
-		btn.add_theme_stylebox_override("pressed", _make_stylebox(col.darkened(0.06), 20, UI_ACCENT, 6))
+		btn.add_theme_stylebox_override("normal", _make_stylebox(Color.TRANSPARENT, 14, border_col, bw))
+		btn.add_theme_stylebox_override("hover", _make_stylebox(Color(1, 1, 1, 0.12), 14, Color("#F2D649"), 6))
+		btn.add_theme_stylebox_override("pressed", _make_stylebox(Color(0, 0, 0, 0.15), 14, Color("#F2D649"), 6))
 
 func _set_tool_mode(mode: String) -> void:
 	canvas.tool_mode = mode
@@ -787,9 +803,12 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 	for cid in counts.keys():
 		if palette_buttons.has(cid):
 			var info: Dictionary = palette_buttons[cid]
-			var btn: Button = info["btn"]
 			var rem := maxi(0, int(counts[cid]["total"]) - int(counts[cid]["done"]))
-			btn.text = "%s\n%s" % [String(info["sym"]), "✓" if rem == 0 else str(rem)]
+			var txt := "%s\n%s" % [String(info["sym"]), "✓" if rem == 0 else str(rem)]
+			if info.has("lbl") and info["lbl"] != null:
+				info["lbl"].text = txt
+			else:
+				info["btn"].text = txt
 	if counts.has(canvas.selected_color_id) and palette_buttons.has(canvas.selected_color_id):
 		var sel_id := canvas.selected_color_id
 		var sel_info: Dictionary = palette_buttons[sel_id]
