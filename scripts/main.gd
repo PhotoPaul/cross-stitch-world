@@ -75,6 +75,8 @@ func _ready() -> void:
 	_build_complete_overlay()
 	_refresh_patterns()
 	_show_view("gallery")
+	var updater := AutoUpdater.new()
+	add_child(updater)
 
 func _init_audio() -> void:
 	sfx_player = AudioStreamPlayer.new()
