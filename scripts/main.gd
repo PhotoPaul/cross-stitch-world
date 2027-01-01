@@ -418,7 +418,19 @@ var picker_holding_cid: int = -1
 var picker_hold_time: float = 0.0
 var picker_long_fired: bool = false
 
+# Triple-tap Menu cheat code state
+var menu_tap_count: int = 0
+var menu_tap_timer: float = 0.0
+
 func _process(delta: float) -> void:
+	if menu_tap_count > 0:
+		menu_tap_timer -= delta
+		if menu_tap_timer <= 0.0:
+			var count := menu_tap_count
+			menu_tap_count = 0
+			if count == 1:
+				is_stitch_timer_active = false
+				_show_view("gallery")
 	if swatch_holding and not swatch_long_fired:
 		swatch_hold_time += delta
 		if swatch_hold_time >= LONG_PRESS_TIME:
@@ -489,8 +501,13 @@ func _build_stitch_view() -> void:
 	menu_btn.add_theme_stylebox_override("hover", _make_stylebox(Color("#9AD44C"), 0, Color("#6FA32C"), 3))
 	menu_btn.add_theme_stylebox_override("pressed", _make_stylebox(Color("#77AD32"), 0, Color("#5B8722"), 3))
 	menu_btn.pressed.connect(func():
-		is_stitch_timer_active = false
-		_show_view("gallery")
+		menu_tap_count += 1
+		menu_tap_timer = 0.35
+		if menu_tap_count >= 3:
+			menu_tap_count = 0
+			menu_tap_timer = 0.0
+			if canvas:
+				canvas.cheat_solve_all()
 	)
 	sv.add_child(menu_btn)
 

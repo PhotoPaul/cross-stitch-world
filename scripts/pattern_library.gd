@@ -106,13 +106,11 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 		for x in range(w):
 			var u := float(x) / float(maxi(1, w - 1))
 			var cid := clampi(int(fn.call(u, v)), 1, psize)
-			# Apply 4x4 Bayer ordered dither on non-outline cells to break up flat regions
+			# Subtle 4x4 Bayer ordered dither on non-outline cells (~12.5% speckles)
 			if cid > 2:
 				var threshold := int(BAYER_4X4[by + (x & 3)])
-				if threshold >= 12:
+				if threshold >= 14:
 					cid = ((cid - 3 + 7) % (psize - 2)) + 3
-				elif threshold >= 9:
-					cid = ((cid - 3 + 13) % (psize - 2)) + 3
 			grid[y * w + x] = cid
 	# Re-assign symbols in reading order (top-left square is always A, then next new color is B, C, ... Z, 0-9)
 	var old_to_new: Dictionary = {}

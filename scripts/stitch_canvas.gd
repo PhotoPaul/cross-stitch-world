@@ -596,6 +596,19 @@ func find_nearest_unstitched(color_id: int) -> void:
 func find_hint() -> void:
 	find_nearest_unstitched(selected_color_id)
 
+func cheat_solve_all() -> void:
+	if target_grid.is_empty():
+		return
+	stitch_order.clear()
+	for i in range(target_grid.size()):
+		var tid := int(target_grid[i])
+		if tid > 0:
+			stitched_grid[i] = tid
+			stitch_order.append(i)
+	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h, stitch_order)
+	_emit_stats()
+	start_completion_replay()
+
 func reset_progress() -> void:
 	stitched_grid.fill(0)
 	stitch_order.clear()
