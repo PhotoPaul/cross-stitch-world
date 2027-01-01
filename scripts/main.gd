@@ -236,7 +236,7 @@ func _refresh_patterns() -> void:
 	for c in category_bar.get_children():
 		c.queue_free()
 	for cat in PatternLibrary.CATEGORIES:
-		var is_sel := (cat == current_category)
+		var is_sel: bool = (cat == current_category)
 		var btn := _make_button(cat, UI_ACCENT if is_sel else UI_CARD, Color.WHITE if is_sel else UI_TEXT, 26, 28)
 		btn.custom_minimum_size = Vector2(0, 62)
 		btn.pressed.connect(func():
@@ -526,7 +526,7 @@ func _update_palette_selection() -> void:
 		var info: Dictionary = palette_buttons[cid]
 		var btn: Button = info["btn"]
 		var col: Color = info["col"]
-		var is_sel := (cid == canvas.selected_color_id)
+		var is_sel: bool = (cid == canvas.selected_color_id)
 		var border_col := UI_ACCENT if is_sel else Color(0, 0, 0, 0.25)
 		var bw := 6 if is_sel else 2
 		btn.add_theme_stylebox_override("normal", _make_stylebox(col, 20, border_col, bw))
