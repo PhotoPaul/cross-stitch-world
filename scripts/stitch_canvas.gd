@@ -213,7 +213,7 @@ func _on_resized() -> void:
 	if grid_w > 0 and grid_h > 0:
 		fit_to_view()
 
-func fit_to_view() -> void:
+func fit_to_view(ignore_min_zoom_limit: bool = false) -> void:
 	if size.x <= 10 or size.y <= 10 or grid_w <= 0 or grid_h <= 0:
 		return
 	var margin := 48.0
@@ -222,13 +222,14 @@ func fit_to_view() -> void:
 	var cw := avail_w / float(grid_w)
 	var ch := avail_h / float(grid_h)
 	base_cell_size = clampf(minf(cw, ch), 20.0, 96.0)
-	# For large artworks, don't allow zooming out past 25x15 visible squares
-	if grid_w > 25 or grid_h > 15:
+	if ignore_min_zoom_limit or (grid_w <= 25 and grid_h <= 15):
+		min_zoom = 0.5
+		zoom = 1.0
+	else:
+		# For large artworks during stitching, don't allow zooming out past 25x15 visible squares
 		var min_cs := maxf(size.x / 25.0, size.y / 15.0)
 		min_zoom = maxf(0.5, min_cs / base_cell_size)
-	else:
-		min_zoom = 0.5
-	zoom = maxf(1.0, min_zoom)
+		zoom = maxf(1.0, min_zoom)
 	pan_offset = Vector2.ZERO
 	queue_redraw()
 
@@ -292,7 +293,7 @@ func _process(delta: float) -> void:
 
 func start_completion_replay() -> void:
 	preview_mode = true
-	fit_to_view()
+	fit_to_view(true)
 	replay_queue.clear()
 	var seen: Dictionary = {}
 	for idx in stitch_order:
