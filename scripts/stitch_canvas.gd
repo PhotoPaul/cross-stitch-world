@@ -546,38 +546,31 @@ func redo() -> void:
 	_emit_stats()
 	queue_redraw()
 
-func find_hint() -> void:
-	# Find an unstitched cell matching selected_color_id
-	var found := Vector2i(-1, -1)
+func find_nearest_unstitched(color_id: int) -> void:
+	var view_center := size * 0.5
+	var cs := get_cell_size()
+	var origin := get_grid_origin()
+	var best := Vector2i(-1, -1)
+	var best_dist_sq := 1e18
 	for y in range(grid_h):
 		for x in range(grid_w):
 			var idx := y * grid_w + x
-			if int(target_grid[idx]) == selected_color_id and int(stitched_grid[idx]) == 0:
-				found = Vector2i(x, y)
-				break
-		if found.x >= 0:
-			break
-	if found.x < 0:
-		# Fallback to any unstitched cell
-		for y in range(grid_h):
-			for x in range(grid_w):
-				var idx := y * grid_w + x
-				if int(target_grid[idx]) > 0 and int(stitched_grid[idx]) == 0:
-					found = Vector2i(x, y)
-					selected_color_id = int(target_grid[idx])
-					emit_signal("color_auto_picked", selected_color_id)
-					break
-			if found.x >= 0:
-				break
-	if found.x >= 0:
-		hint_cell = found
+			if int(target_grid[idx]) == color_id and int(stitched_grid[idx]) == 0:
+				var cell_screen := origin + Vector2((x + 0.5) * cs, (y + 0.5) * cs)
+				var d2 := cell_screen.distance_squared_to(view_center)
+				if d2 < best_dist_sq:
+					best_dist_sq = d2
+					best = Vector2i(x, y)
+	if best.x >= 0:
+		hint_cell = best
 		hint_timer = 2.0
-		# Smoothly center on the hint cell
-		var cs := get_cell_size()
-		var cell_center_from_grid := Vector2((found.x + 0.5) * cs, (found.y + 0.5) * cs)
+		var cell_center_from_grid := Vector2((best.x + 0.5) * cs, (best.y + 0.5) * cs)
 		var grid_half := Vector2(grid_w * cs * 0.5, grid_h * cs * 0.5)
 		pan_offset = grid_half - cell_center_from_grid
 		queue_redraw()
+
+func find_hint() -> void:
+	find_nearest_unstitched(selected_color_id)
 
 func reset_progress() -> void:
 	stitched_grid.fill(0)

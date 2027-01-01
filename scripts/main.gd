@@ -405,7 +405,34 @@ var thumb_mystery_cover: ColorRect
 var session_seconds: float = 0.0
 var is_stitch_timer_active: bool = false
 
+# Long-press tracking for color swatch button & picker buttons
+const LONG_PRESS_TIME := 0.42
+var swatch_holding: bool = false
+var swatch_hold_time: float = 0.0
+var swatch_long_fired: bool = false
+var picker_holding_cid: int = -1
+var picker_hold_time: float = 0.0
+var picker_long_fired: bool = false
+
 func _process(delta: float) -> void:
+	if swatch_holding and not swatch_long_fired:
+		swatch_hold_time += delta
+		if swatch_hold_time >= LONG_PRESS_TIME:
+			swatch_long_fired = true
+			if canvas:
+				canvas.find_nearest_unstitched(canvas.selected_color_id)
+	if picker_holding_cid >= 0 and not picker_long_fired:
+		picker_hold_time += delta
+		if picker_hold_time >= LONG_PRESS_TIME:
+			picker_long_fired = true
+			var cid := picker_holding_cid
+			canvas.selected_color_id = cid
+			canvas.tool_mode = "stitch"
+			if palette_drawer:
+				palette_drawer.visible = false
+			_update_tool_buttons()
+			_update_palette_selection()
+			canvas.find_nearest_unstitched(cid)
 	if is_stitch_timer_active and stitch_view != null and stitch_view.visible:
 		session_seconds += delta
 		var total_m := int(floor(session_seconds / 60.0))
@@ -492,8 +519,16 @@ func _build_stitch_view() -> void:
 	swatch_btn.focus_mode = Control.FOCUS_NONE
 	swatch_btn.add_theme_stylebox_override("normal", _make_stylebox(Color.WHITE, 8, Color.WHITE, 4))
 	swatch_btn.add_theme_stylebox_override("hover", _make_stylebox(Color("#F0F4FA"), 8, Color("#F2D649"), 4))
-	swatch_btn.pressed.connect(func():
-		if palette_drawer:
+	swatch_btn.button_down.connect(func():
+		swatch_holding = true
+		swatch_hold_time = 0.0
+		swatch_long_fired = false
+	)
+	swatch_btn.button_up.connect(func():
+		var was_long := swatch_long_fired
+		swatch_holding = false
+		swatch_long_fired = false
+		if not was_long and palette_drawer:
 			palette_drawer.visible = not palette_drawer.visible
 	)
 	col.add_child(swatch_btn)
@@ -629,14 +664,23 @@ func _build_palette_bar(pal: Array) -> void:
 		btn.add_theme_color_override("font_color", text_col)
 		btn.add_theme_color_override("font_hover_color", text_col)
 		btn.add_theme_color_override("font_pressed_color", text_col)
-		btn.pressed.connect(func():
-			canvas.selected_color_id = cid
-			canvas.tool_mode = "stitch"
-			if palette_drawer:
-				palette_drawer.visible = false
-			_update_tool_buttons()
-			_update_palette_selection()
-			canvas.queue_redraw()
+		btn.button_down.connect(func():
+			picker_holding_cid = cid
+			picker_hold_time = 0.0
+			picker_long_fired = false
+		)
+		btn.button_up.connect(func():
+			var was_long := picker_long_fired
+			picker_holding_cid = -1
+			picker_long_fired = false
+			if not was_long:
+				canvas.selected_color_id = cid
+				canvas.tool_mode = "stitch"
+				if palette_drawer:
+					palette_drawer.visible = false
+				_update_tool_buttons()
+				_update_palette_selection()
+				canvas.queue_redraw()
 		)
 		palette_grid.add_child(btn)
 		palette_buttons[cid] = {"btn": btn, "col": col, "sym": sym, "text_col": text_col}
