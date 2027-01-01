@@ -194,7 +194,17 @@ func load_pattern(p: Dictionary, saved_stitched: Array = [], saved_order: Array 
 
 	if saved_stitched.size() == grid_w * grid_h:
 		stitched_grid = saved_stitched.duplicate()
+		# Auto-repair any legacy wrong-color mistake stitches from older versions
+		var repaired := false
+		for i in range(stitched_grid.size()):
+			var sid := int(stitched_grid[i])
+			var tid := int(target_grid[i])
+			if sid > 0 and tid > 0 and sid != tid:
+				stitched_grid[i] = tid
+				repaired = true
 		stitch_order = saved_order.duplicate()
+		if repaired:
+			SaveManager.save_progress(String(p.get("id", "")), stitched_grid, grid_w, grid_h, stitch_order)
 	else:
 		stitched_grid = []
 		stitched_grid.resize(grid_w * grid_h)
@@ -565,7 +575,7 @@ func find_nearest_unstitched(color_id: int) -> void:
 	for y in range(grid_h):
 		for x in range(grid_w):
 			var idx := y * grid_w + x
-			if int(target_grid[idx]) == color_id and int(stitched_grid[idx]) == 0:
+			if int(target_grid[idx]) == color_id and int(stitched_grid[idx]) != color_id:
 				best = Vector2i(x, y)
 				break
 		if best.x >= 0:
