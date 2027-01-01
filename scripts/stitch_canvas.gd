@@ -557,20 +557,17 @@ func redo() -> void:
 	queue_redraw()
 
 func find_nearest_unstitched(color_id: int) -> void:
-	var view_center := size * 0.5
 	var cs := get_cell_size()
-	var origin := get_grid_origin()
 	var best := Vector2i(-1, -1)
-	var best_dist_sq := 1e18
+	# Pick the top-most, left-most unstitched cell matching color_id
 	for y in range(grid_h):
 		for x in range(grid_w):
 			var idx := y * grid_w + x
 			if int(target_grid[idx]) == color_id and int(stitched_grid[idx]) == 0:
-				var cell_screen := origin + Vector2((x + 0.5) * cs, (y + 0.5) * cs)
-				var d2 := cell_screen.distance_squared_to(view_center)
-				if d2 < best_dist_sq:
-					best_dist_sq = d2
-					best = Vector2i(x, y)
+				best = Vector2i(x, y)
+				break
+		if best.x >= 0:
+			break
 	if best.x >= 0:
 		hint_cell = best
 		hint_timer = 2.0
