@@ -6,8 +6,8 @@ const SAVES_DIR := "user://saves/"
 const CUSTOM_PATTERNS_PATH := "user://custom_patterns.json"
 
 static var settings: Dictionary = {
-	"sound": true,
-	"haptics": true,
+	"sound": false,
+	"haptics": false,
 	"auto_highlight": true,
 	"wrong_color_lock": true,
 	"fabric_theme": "cream", # cream, white, linen, dark

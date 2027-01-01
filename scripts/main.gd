@@ -17,8 +17,18 @@ var current_pattern: Dictionary = {}
 var gallery_view: Control
 var stitch_view: Control
 var creator_view: Control
+var crop_view: Control
 var settings_overlay: Control
 var complete_overlay: Control
+
+# Photo crop & convert widgets
+var file_dialog: FileDialog
+var photo_cropper: PhotoCropper
+var crop_name_edit: LineEdit
+var crop_grid_size: int = 32
+var crop_max_colors: int = 12
+var crop_size_btns: Array = []
+var crop_color_btns: Array = []
 
 # Gallery widgets
 var category_bar: HBoxContainer
@@ -56,6 +66,8 @@ func _ready() -> void:
 	_build_gallery_view()
 	_build_stitch_view()
 	_build_creator_view()
+	_build_crop_view()
+	_build_file_dialog()
 	_build_settings_overlay()
 	_build_complete_overlay()
 	_refresh_patterns()
@@ -85,16 +97,10 @@ func _make_pop_wav(freq: float, duration: float, vol: float) -> AudioStreamWAV:
 	return wav
 
 func _play_stitch_sfx() -> void:
-	if bool(SaveManager.settings.get("sound", true)):
-		sfx_player.stream = sfx_stitch
-		sfx_player.play()
+	pass
 
 func _play_error_sfx() -> void:
-	if bool(SaveManager.settings.get("sound", true)):
-		sfx_player.stream = sfx_error
-		sfx_player.play()
-	if bool(SaveManager.settings.get("haptics", true)) and OS.has_feature("android"):
-		Input.vibrate_handheld(45)
+	pass
 
 func _apply_base_theme() -> void:
 	var bg := ColorRect.new()
@@ -134,6 +140,8 @@ func _show_view(which: String) -> void:
 	gallery_view.visible = (which == "gallery")
 	stitch_view.visible = (which == "stitch")
 	creator_view.visible = (which == "creator")
+	if crop_view:
+		crop_view.visible = (which == "crop")
 	settings_overlay.visible = false
 	complete_overlay.visible = false
 	if which == "gallery":
@@ -180,8 +188,13 @@ func _build_gallery_view() -> void:
 	sub_lbl.add_theme_color_override("font_color", UI_MUTED)
 	title_col.add_child(sub_lbl)
 
-	var create_btn := _make_button("+ Create", UI_ACCENT, Color.WHITE, 28, 16)
-	create_btn.custom_minimum_size = Vector2(170, 74)
+	var photo_btn := _make_button("Photo", UI_BG, UI_TEXT, 26, 16)
+	photo_btn.custom_minimum_size = Vector2(118, 74)
+	photo_btn.pressed.connect(func(): _open_photo_picker())
+	header_row.add_child(photo_btn)
+
+	var create_btn := _make_button("+ Create", UI_ACCENT, Color.WHITE, 26, 16)
+	create_btn.custom_minimum_size = Vector2(150, 74)
 	create_btn.pressed.connect(func(): _open_creator())
 	header_row.add_child(create_btn)
 
@@ -942,3 +955,233 @@ func _build_complete_overlay() -> void:
 	gallery_btn.custom_minimum_size = Vector2(0, 76)
 	gallery_btn.pressed.connect(func(): _show_view("gallery"))
 	vbox.add_child(gallery_btn)
+
+# ---------------------------------------------------------------------------
+# PHOTO PICKER, TWO-FINGER CROP & DMC CONVERTER
+# ---------------------------------------------------------------------------
+func _build_file_dialog() -> void:
+	file_dialog = FileDialog.new()
+	file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	file_dialog.use_native_dialog = true
+	file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Images"])
+	file_dialog.file_selected.connect(_on_photo_selected)
+	add_child(file_dialog)
+
+func _open_photo_picker() -> void:
+	if file_dialog:
+		file_dialog.popup_centered_ratio(0.9)
+
+func _on_photo_selected(path: String) -> void:
+	var img := Image.load_from_file(path)
+	if img == null or img.is_empty():
+		return
+	crop_name_edit.text = path.get_file().get_basename()
+	_show_view("crop")
+	photo_cropper.call_deferred("set_image", img)
+
+func _build_crop_view() -> void:
+	crop_view = VBoxContainer.new()
+	crop_view.set_anchors_preset(Control.PRESET_FULL_RECT)
+	crop_view.add_theme_constant_override("separation", 0)
+	add_child(crop_view)
+
+	# Header
+	var header := PanelContainer.new()
+	header.add_theme_stylebox_override("panel", _make_stylebox(UI_CARD, 0, UI_BORDER, 2))
+	crop_view.add_child(header)
+
+	var hm := MarginContainer.new()
+	hm.add_theme_constant_override("margin_left", 18)
+	hm.add_theme_constant_override("margin_right", 18)
+	hm.add_theme_constant_override("margin_top", 20)
+	hm.add_theme_constant_override("margin_bottom", 16)
+	header.add_child(hm)
+
+	var hrow := HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 12)
+	hm.add_child(hrow)
+
+	var back_btn := _make_button("←", UI_BG, UI_TEXT, 36, 14)
+	back_btn.custom_minimum_size = Vector2(76, 68)
+	back_btn.pressed.connect(func(): _show_view("gallery"))
+	hrow.add_child(back_btn)
+
+	crop_name_edit = LineEdit.new()
+	crop_name_edit.placeholder_text = "Photo Pattern"
+	crop_name_edit.text = "Photo Pattern"
+	crop_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crop_name_edit.add_theme_font_size_override("font_size", 28)
+	crop_name_edit.add_theme_color_override("font_color", UI_TEXT)
+	crop_name_edit.add_theme_stylebox_override("normal", _make_stylebox(UI_BG, 12, UI_BORDER, 2))
+	hrow.add_child(crop_name_edit)
+
+	# Cropper canvas
+	photo_cropper = PhotoCropper.new()
+	photo_cropper.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	photo_cropper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	crop_view.add_child(photo_cropper)
+
+	# Controls panel
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _make_stylebox(UI_CARD, 0, UI_BORDER, 2))
+	crop_view.add_child(panel)
+
+	var pm := MarginContainer.new()
+	pm.add_theme_constant_override("margin_left", 24)
+	pm.add_theme_constant_override("margin_right", 24)
+	pm.add_theme_constant_override("margin_top", 18)
+	pm.add_theme_constant_override("margin_bottom", 26)
+	panel.add_child(pm)
+
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 14)
+	pm.add_child(pv)
+
+	var hint := Label.new()
+	hint.text = "Pinch with two fingers to zoom & pan to crop"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 22)
+	hint.add_theme_color_override("font_color", UI_MUTED)
+	pv.add_child(hint)
+
+	var size_row := HBoxContainer.new()
+	size_row.add_theme_constant_override("separation", 10)
+	pv.add_child(size_row)
+
+	var size_lbl := Label.new()
+	size_lbl.text = "Size:"
+	size_lbl.custom_minimum_size = Vector2(90, 0)
+	size_lbl.add_theme_font_size_override("font_size", 24)
+	size_lbl.add_theme_color_override("font_color", UI_TEXT)
+	size_row.add_child(size_lbl)
+
+	crop_size_btns.clear()
+	for sz in [24, 32, 40]:
+		var btn := _make_button("%d×%d" % [sz, sz], UI_ACCENT if sz == crop_grid_size else UI_BG, Color.WHITE if sz == crop_grid_size else UI_TEXT, 24, 12)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 58)
+		btn.pressed.connect(func():
+			crop_grid_size = sz
+			_refresh_crop_option_buttons()
+		)
+		size_row.add_child(btn)
+		crop_size_btns.append({"val": sz, "btn": btn})
+
+	var col_row := HBoxContainer.new()
+	col_row.add_theme_constant_override("separation", 10)
+	pv.add_child(col_row)
+
+	var col_lbl := Label.new()
+	col_lbl.text = "Colors:"
+	col_lbl.custom_minimum_size = Vector2(90, 0)
+	col_lbl.add_theme_font_size_override("font_size", 24)
+	col_lbl.add_theme_color_override("font_color", UI_TEXT)
+	col_row.add_child(col_lbl)
+
+	crop_color_btns.clear()
+	for mc in [8, 12, 16]:
+		var btn := _make_button(str(mc), UI_ACCENT if mc == crop_max_colors else UI_BG, Color.WHITE if mc == crop_max_colors else UI_TEXT, 24, 12)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, 58)
+		btn.pressed.connect(func():
+			crop_max_colors = mc
+			_refresh_crop_option_buttons()
+		)
+		col_row.add_child(btn)
+		crop_color_btns.append({"val": mc, "btn": btn})
+
+	var convert_btn := _make_button("Convert & Stitch", UI_ACCENT, Color.WHITE, 30, 16)
+	convert_btn.custom_minimum_size = Vector2(0, 76)
+	convert_btn.pressed.connect(_convert_cropped_photo)
+	pv.add_child(convert_btn)
+
+func _refresh_crop_option_buttons() -> void:
+	for item in crop_size_btns:
+		var is_sel: bool = int(item["val"]) == crop_grid_size
+		var btn: Button = item["btn"]
+		btn.add_theme_stylebox_override("normal", _make_stylebox(UI_ACCENT if is_sel else UI_BG, 12, UI_BORDER, 2))
+		btn.add_theme_color_override("font_color", Color.WHITE if is_sel else UI_TEXT)
+	for item in crop_color_btns:
+		var is_sel: bool = int(item["val"]) == crop_max_colors
+		var btn: Button = item["btn"]
+		btn.add_theme_stylebox_override("normal", _make_stylebox(UI_ACCENT if is_sel else UI_BG, 12, UI_BORDER, 2))
+		btn.add_theme_color_override("font_color", Color.WHITE if is_sel else UI_TEXT)
+
+func _nearest_dmc_index(c: Color, allowed_indices: Array) -> int:
+	var best_idx := int(allowed_indices[0])
+	var best_dist := 999.0
+	for i in allowed_indices:
+		var dmc_c := Color(String(PatternLibrary.DMC_PALETTE[int(i)]["hex"]))
+		var dr := c.r - dmc_c.r
+		var dg := c.g - dmc_c.g
+		var db := c.b - dmc_c.b
+		var d := dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114
+		if d < best_dist:
+			best_dist = d
+			best_idx = int(i)
+	return best_idx
+
+func _convert_cropped_photo() -> void:
+	var cropped := photo_cropper.get_cropped_image(crop_grid_size)
+	if cropped == null:
+		return
+
+	# First pass: count nearest DMC color across all 20 colors
+	var all_idx: Array = []
+	for i in range(PatternLibrary.DMC_PALETTE.size()):
+		all_idx.append(i)
+	var freq: Dictionary = {}
+	for y in range(crop_grid_size):
+		for x in range(crop_grid_size):
+			var di := _nearest_dmc_index(cropped.get_pixel(x, y), all_idx)
+			freq[di] = int(freq.get(di, 0)) + 1
+
+	# Keep top N most frequent colors
+	var ranked: Array = freq.keys()
+	ranked.sort_custom(func(a, b): return int(freq[a]) > int(freq[b]))
+	var kept: Array = ranked.slice(0, mini(crop_max_colors, ranked.size()))
+
+	# Second pass: build palette & grid using only kept colors
+	var dmc_to_id: Dictionary = {}
+	var palette: Array = []
+	var next_id := 1
+	for di in kept:
+		var entry: Dictionary = PatternLibrary.DMC_PALETTE[int(di)]
+		var sym := PatternLibrary.SYMBOLS.substr((next_id - 1) % PatternLibrary.SYMBOLS.length(), 1)
+		palette.append({
+			"id": next_id,
+			"symbol": sym,
+			"hex": entry["hex"],
+			"name": entry["name"],
+			"code": entry["code"],
+		})
+		dmc_to_id[int(di)] = next_id
+		next_id += 1
+
+	var grid: Array = []
+	for y in range(crop_grid_size):
+		for x in range(crop_grid_size):
+			var di := _nearest_dmc_index(cropped.get_pixel(x, y), kept)
+			grid.append(int(dmc_to_id[di]))
+
+	var title := crop_name_edit.text.strip_edges()
+	if title.is_empty():
+		title = "Photo Pattern"
+
+	var p := {
+		"id": "photo_" + str(int(Time.get_unix_time_from_system())),
+		"title": title,
+		"category": "Custom",
+		"difficulty": "Photo",
+		"width": crop_grid_size,
+		"height": crop_grid_size,
+		"palette": palette,
+		"grid": grid,
+		"total_stitches": crop_grid_size * crop_grid_size,
+		"is_custom": true,
+	}
+	var custom := SaveManager.load_custom_patterns()
+	custom.append(p)
+	SaveManager.save_custom_patterns(custom)
+	_open_pattern(p)
