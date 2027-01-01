@@ -545,7 +545,10 @@ func reset_progress() -> void:
 	undo_stack.clear()
 	redo_stack.clear()
 	is_replaying = false
+	awaiting_complete_tap = false
+	preview_mode = false
 	SaveManager.delete_progress(String(pattern.get("id", "")))
+	fit_to_view(false)
 	_emit_stats()
 	queue_redraw()
 
