@@ -47,6 +47,10 @@ var touches: Dictionary = {}
 var is_dragging_stitch: bool = false
 var has_last_stitch_pos: bool = false
 var last_stitch_pos: Vector2 = Vector2.ZERO
+var pending_stitch: bool = false
+var pending_stitch_pos: Vector2 = Vector2.ZERO
+var pending_stitch_timer: float = 0.0
+var is_two_finger_pan: bool = false
 var is_panning: bool = false
 var last_pan_pos: Vector2 = Vector2.ZERO
 var last_pinch_dist: float = 0.0
@@ -227,14 +231,17 @@ func fit_to_view(ignore_min_zoom_limit: bool = false) -> void:
 	var cw := avail_w / float(grid_w)
 	var ch := avail_h / float(grid_h)
 	base_cell_size = clampf(minf(cw, ch), 20.0, 96.0)
-	if ignore_min_zoom_limit or (grid_w <= 25 and grid_h <= 15):
+	if ignore_min_zoom_limit:
 		min_zoom = 0.5
+		max_zoom = 1.0
 		zoom = 1.0
 	else:
-		# For large artworks during stitching, don't allow zooming out past 25x15 visible squares
-		var min_cs := maxf(size.x / 25.0, size.y / 15.0)
-		min_zoom = maxf(0.5, min_cs / base_cell_size)
-		zoom = maxf(1.0, min_zoom)
+		# Lock zoom to show 25x15 squares (no zooming in or out during stitching)
+		var locked_cs := maxf(size.x / 25.0, size.y / 15.0)
+		var locked_z := locked_cs / base_cell_size
+		min_zoom = locked_z
+		max_zoom = locked_z
+		zoom = locked_z
 	pan_offset = Vector2.ZERO
 	queue_redraw()
 
@@ -294,6 +301,17 @@ func _process(delta: float) -> void:
 				is_replaying = false
 				awaiting_complete_tap = true
 				emit_signal("replay_finished")
+	if pending_stitch and not is_two_finger_pan and touches.size() < 2:
+		pending_stitch_timer += delta
+		if pending_stitch_timer >= 0.08:
+			pending_stitch = false
+			is_dragging_stitch = true
+			has_last_stitch_pos = true
+			last_stitch_pos = pending_stitch_pos
+			current_stroke = []
+			if _apply_at_cell(pending_stitch_pos):
+				dirty = true
+				_emit_stats()
 	if dirty:
 		queue_redraw()
 
@@ -325,15 +343,10 @@ func _gui_input(event: InputEvent) -> void:
 	if grid_w <= 0 or grid_h <= 0 or is_replaying:
 		return
 
-	# Mouse wheel zoom
+	# Wheel zoom disabled (locked to 25x15)
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
-		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
-			_zoom_at(mb.position, 1.15)
-			accept_event()
-			return
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
-			_zoom_at(mb.position, 0.87)
+		if mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			accept_event()
 			return
 		elif mb.button_index == MOUSE_BUTTON_RIGHT or mb.button_index == MOUSE_BUTTON_MIDDLE:
@@ -351,22 +364,30 @@ func _gui_input(event: InputEvent) -> void:
 				elif tool_mode == "pan":
 					is_panning = true
 					last_pan_pos = mb.position
+				elif touches.size() >= 2 or is_two_finger_pan:
+					pending_stitch = false
+					is_dragging_stitch = false
 				else:
-					is_dragging_stitch = true
-					has_last_stitch_pos = true
-					last_stitch_pos = mb.position
-					current_stroke = []
-					if _apply_at_cell(mb.position):
-						_emit_stats()
-						queue_redraw()
+					# Delay stitching briefly so a second finger landing for pan never stitches
+					pending_stitch = true
+					pending_stitch_pos = mb.position
+					pending_stitch_timer = 0.0
 			else:
 				if awaiting_complete_tap and not tap_moved and touches.size() < 2:
 					is_panning = false
 					emit_signal("finished_art_tapped")
 					accept_event()
 					return
+				if pending_stitch and not is_two_finger_pan and touches.size() < 2:
+					pending_stitch = false
+					current_stroke = []
+					if _apply_at_cell(pending_stitch_pos):
+						_commit_stroke()
+						_emit_stats()
+						queue_redraw()
 				if is_dragging_stitch:
 					_commit_stroke()
+				pending_stitch = false
 				is_dragging_stitch = false
 				has_last_stitch_pos = false
 				is_panning = false
@@ -375,12 +396,36 @@ func _gui_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		if is_panning:
+		if is_panning or is_two_finger_pan or touches.size() >= 2:
 			if awaiting_complete_tap and mm.position.distance_to(tap_down_pos) > 18.0:
 				tap_moved = true
-			pan_offset += mm.position - last_pan_pos
-			last_pan_pos = mm.position
-			queue_redraw()
+			if is_panning:
+				pan_offset += mm.position - last_pan_pos
+				last_pan_pos = mm.position
+				queue_redraw()
+			accept_event()
+			return
+		elif pending_stitch:
+			if mm.position.distance_to(pending_stitch_pos) > 10.0:
+				pending_stitch = false
+				is_dragging_stitch = true
+				has_last_stitch_pos = true
+				last_stitch_pos = pending_stitch_pos
+				current_stroke = []
+				var changed := false
+				if _apply_at_cell(pending_stitch_pos):
+					changed = true
+				var step := maxf(4.0, get_cell_size() * 0.25)
+				var dist := last_stitch_pos.distance_to(mm.position)
+				var steps := maxi(1, int(ceil(dist / step)))
+				for i in range(1, steps + 1):
+					var pt := last_stitch_pos.lerp(mm.position, float(i) / float(steps))
+					if _apply_at_cell(pt):
+						changed = true
+				last_stitch_pos = mm.position
+				if changed:
+					_emit_stats()
+					queue_redraw()
 			accept_event()
 			return
 		elif is_dragging_stitch and tool_mode != "pan":
@@ -403,34 +448,31 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 
-	# Multi-touch pinch zoom / two-finger pan
+	# Multi-touch two-finger pan (never stitches!)
 	if event is InputEventScreenTouch:
 		var st := event as InputEventScreenTouch
 		if st.pressed:
 			touches[st.index] = st.position
-			if touches.size() == 2:
+			if touches.size() >= 2:
+				# Immediately cancel any pending/active single-finger stitch
+				pending_stitch = false
 				is_dragging_stitch = false
-				_commit_stroke()
+				current_stroke.clear()
+				is_two_finger_pan = true
 				var pts := touches.values()
-				last_pinch_dist = pts[0].distance_to(pts[1])
 				last_pan_pos = (pts[0] + pts[1]) * 0.5
 		else:
 			touches.erase(st.index)
-			if touches.size() < 2:
-				last_pinch_dist = 0.0
+			if touches.size() == 0:
+				is_two_finger_pan = false
 	elif event is InputEventScreenDrag:
 		var sd := event as InputEventScreenDrag
 		touches[sd.index] = sd.position
-		if touches.size() == 2:
+		if touches.size() >= 2:
 			var pts := touches.values()
-			var dist: float = pts[0].distance_to(pts[1])
 			var center: Vector2 = (pts[0] + pts[1]) * 0.5
-			if last_pinch_dist > 10.0:
-				var factor := dist / last_pinch_dist
-				_zoom_at(center, factor)
 			pan_offset += center - last_pan_pos
 			last_pan_pos = center
-			last_pinch_dist = dist
 			queue_redraw()
 			accept_event()
 
@@ -460,15 +502,13 @@ func _apply_at_cell(pos: Vector2) -> bool:
 		current_stroke.append([idx, old_val, 0])
 		return true
 
-	# Stitch mode: ALWAYS allow placing mistakes (wrong colors) just like Cross-Stitch World
-	if old_val == selected_color_id:
+	# Stitch mode: ONLY allow matching target color (mistakes disabled)
+	if old_val == target_id or target_id != selected_color_id:
 		return false
-	if old_val != 0 and old_val == target_id:
-		return false # Don't overwrite an already-correct stitch
 
-	stitched_grid[idx] = selected_color_id
-	current_stroke.append([idx, old_val, selected_color_id])
-	if selected_color_id == target_id and not stitch_order.has(idx):
+	stitched_grid[idx] = target_id
+	current_stroke.append([idx, old_val, target_id])
+	if not stitch_order.has(idx):
 		stitch_order.append(idx)
 	if hint_cell == cell:
 		hint_cell = Vector2i(-1, -1)
@@ -622,43 +662,27 @@ func _draw() -> void:
 				draw_circle(rect.position, hr, hole_col)
 
 			if sid > 0 and palette_map.has(sid):
-				# Stitched full-coverage 2.5D cross-stitch!
+				# Stitched full-coverage macro-fiber cross-stitch!
 				var col := Color(String(palette_map[sid]["hex"]))
 				_draw_cross_stitch(rect, col)
-				# Bold mistake marker if wrong color was stitched
-				if not preview_mode and sid != tid:
-					var m_bw := maxf(3.0, cs * 0.11)
-					draw_rect(rect.grow(-m_bw * 0.4), Color(1.0, 0.12, 0.12, 0.96), false, m_bw)
-					var m_pad := cs * 0.22
-					var mp1 := rect.position + Vector2(m_pad, m_pad)
-					var mp2 := rect.end - Vector2(m_pad, m_pad)
-					var mp3 := Vector2(rect.end.x - m_pad, rect.position.y + m_pad)
-					var mp4 := Vector2(rect.position.x + m_pad, rect.end.y - m_pad)
-					draw_line(mp1, mp2, Color(0, 0, 0, 0.75), maxf(3.5, cs * 0.13), true)
-					draw_line(mp3, mp4, Color(0, 0, 0, 0.75), maxf(3.5, cs * 0.13), true)
-					draw_line(mp1, mp2, Color(1.0, 0.25, 0.25, 1.0), maxf(2.0, cs * 0.08), true)
-					draw_line(mp3, mp4, Color(1.0, 0.25, 0.25, 1.0), maxf(2.0, cs * 0.08), true)
 			elif tid > 0 and not preview_mode and palette_map.has(tid):
 				var info: Dictionary = palette_map[tid]
 				var is_sel := (tid == selected_color_id)
 				if fabric_texture != null:
-					var f_tint := bg_col.darkened(0.10) if (auto_hl and is_sel) else bg_col
-					draw_texture_rect(fabric_texture, rect, false, f_tint)
-				elif auto_hl and is_sel:
-					var base_c := Color(String(info["hex"]))
-					draw_rect(rect.grow(-1.0), Color(base_c.r, base_c.g, base_c.b, 0.34))
+					var f_tint := Color("#B8C4D4") if (auto_hl and is_sel) else Color("#FFFFFF")
+					draw_texture_rect(fabric_texture, rect, false, f_tint if is_sel else bg_col)
 				else:
-					draw_rect(rect.grow(-1.0), Color(bg_col.darkened(0.03)))
+					draw_rect(rect.grow(-1.0), Color("#B8C4D4") if (auto_hl and is_sel) else Color(bg_col))
 
-				# Symbol text
+				# High-contrast selected border
+				if auto_hl and is_sel:
+					draw_rect(rect.grow(-1.0), Color("#2B4B75"), false, maxf(1.5, cs * 0.05))
+
+				# Symbol text (bold dark for selected, soft faded for non-selected)
 				if cs >= 14.0:
 					var sym := String(info["symbol"])
-					var fsize := int(clampf(cs * 0.48, 10.0, 32.0))
-					var s_col := text_col
-					if auto_hl and is_sel:
-						s_col = Color("#111111") if bg_col.get_luminance() > 0.5 else Color("#FFFFFF")
-					else:
-						s_col = Color(text_col.r, text_col.g, text_col.b, 0.55)
+					var fsize := int(clampf(cs * (0.56 if is_sel else 0.44), 10.0, 34.0))
+					var s_col := Color("#0A1628") if is_sel else Color(text_col.r, text_col.g, text_col.b, 0.30)
 					var ts := font.get_string_size(sym, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
 					var tpos := rect.position + Vector2((cs - ts.x) * 0.5, (cs + ts.y * 0.65) * 0.5)
 					draw_string(font, tpos, sym, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, s_col)

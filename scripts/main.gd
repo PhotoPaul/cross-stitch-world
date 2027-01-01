@@ -418,62 +418,7 @@ func _build_stitch_view() -> void:
 	sidebar_timer_lbl.add_theme_color_override("font_color", Color.WHITE)
 	col.add_child(sidebar_timer_lbl)
 
-	# Mini thumbnail preview (hidden by default — hold eye button to peek!)
-	var thumb_frame := PanelContainer.new()
-	thumb_frame.custom_minimum_size = Vector2(0, 175)
-	thumb_frame.add_theme_stylebox_override("panel", _make_stylebox(Color("#1A2B42"), 6, Color.WHITE, 4))
-	col.add_child(thumb_frame)
-
-	sidebar_thumb = PatternThumb.new()
-	sidebar_thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	thumb_frame.add_child(sidebar_thumb)
-
-	thumb_mystery_cover = ColorRect.new()
-	thumb_mystery_cover.color = Color("#1F334D")
-	thumb_mystery_cover.set_anchors_preset(Control.PRESET_FULL_RECT)
-	thumb_frame.add_child(thumb_mystery_cover)
-
-	var eye_hold_btn := Button.new()
-	eye_hold_btn.text = "👁"
-	eye_hold_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
-	eye_hold_btn.focus_mode = Control.FOCUS_NONE
-	eye_hold_btn.add_theme_font_size_override("font_size", 46)
-	eye_hold_btn.add_theme_color_override("font_color", Color.WHITE)
-	eye_hold_btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
-	eye_hold_btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
-	eye_hold_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
-	eye_hold_btn.button_down.connect(func():
-		thumb_mystery_cover.visible = false
-		eye_hold_btn.modulate.a = 0.0
-	)
-	eye_hold_btn.button_up.connect(func():
-		thumb_mystery_cover.visible = true
-		eye_hold_btn.modulate.a = 1.0
-	)
-	thumb_frame.add_child(eye_hold_btn)
-
-	sidebar_pct_lbl = Label.new()
-	sidebar_pct_lbl.text = "0%"
-	sidebar_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sidebar_pct_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	sidebar_pct_lbl.add_theme_font_size_override("font_size", 28)
-	sidebar_pct_lbl.add_theme_color_override("font_color", Color.WHITE)
-	sidebar_pct_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	sidebar_pct_lbl.add_theme_constant_override("outline_size", 5)
-	sidebar_pct_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	thumb_frame.add_child(sidebar_pct_lbl)
-
-	# Hidden compatibility stubs for existing refs
-	stitch_title_lbl = Label.new()
-	stitch_progress_lbl = Label.new()
-	stitch_progress_bar = ProgressBar.new()
-
-	# Spacer
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	col.add_child(sp)
-
-	# Selected Color Swatch box (symbol left | swatch + remaining count right) — tap to open palette drawer
+	# Selected Color Swatch box moved all the way up right under the timer
 	var swatch_btn := Button.new()
 	swatch_btn.custom_minimum_size = Vector2(0, 108)
 	swatch_btn.focus_mode = Control.FOCUS_NONE
@@ -521,68 +466,32 @@ func _build_stitch_view() -> void:
 	sidebar_count_lbl.add_theme_constant_override("outline_size", 4)
 	sidebar_swatch_panel.add_child(sidebar_count_lbl)
 
-	# Tools row: Needle (Stitch) | Seam Ripper (Unstitch Mistakes) | Undo | Redo
-	var tool_row := HBoxContainer.new()
-	tool_row.add_theme_constant_override("separation", 8)
-	col.add_child(tool_row)
+	# Simple percentage readout
+	sidebar_pct_lbl = Label.new()
+	sidebar_pct_lbl.text = "0%"
+	sidebar_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sidebar_pct_lbl.add_theme_font_size_override("font_size", 32)
+	sidebar_pct_lbl.add_theme_color_override("font_color", Color.WHITE)
+	col.add_child(sidebar_pct_lbl)
 
-	mode_stitch_btn = _make_button("✎", Color("#FFF8D6"), Color("#1F2A3A"), 36, 8)
-	mode_stitch_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_stitch_btn.custom_minimum_size = Vector2(0, 82)
-	mode_stitch_btn.pressed.connect(func(): _set_tool_mode("stitch"))
-	tool_row.add_child(mode_stitch_btn)
-
-	mode_erase_btn = _make_button("✂", Color("#446897"), Color.WHITE, 36, 8)
-	mode_erase_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	mode_erase_btn.custom_minimum_size = Vector2(0, 82)
-	mode_erase_btn.pressed.connect(func(): _set_tool_mode("erase"))
-	tool_row.add_child(mode_erase_btn)
-
-	var undo_btn := _make_button("↶", Color("#446897"), Color.WHITE, 38, 8)
-	undo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	undo_btn.custom_minimum_size = Vector2(0, 82)
-	undo_btn.pressed.connect(func(): canvas.undo())
-	tool_row.add_child(undo_btn)
-
-	var redo_btn := _make_button("↷", Color("#446897"), Color.WHITE, 38, 8)
-	redo_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	redo_btn.custom_minimum_size = Vector2(0, 82)
-	redo_btn.pressed.connect(func(): canvas.redo())
-	tool_row.add_child(redo_btn)
+	# Spacer
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(sp)
 
 	# Keep hidden refs so existing helper calls remain safe
+	stitch_title_lbl = Label.new()
+	stitch_progress_lbl = Label.new()
+	stitch_progress_bar = ProgressBar.new()
+	mode_stitch_btn = _make_button("✎", Color("#FFF8D6"), Color("#1F2A3A"), 36, 8)
 	mode_pan_btn = _make_button("Pan", UI_BG, UI_TEXT, 22, 8)
+	mode_erase_btn = _make_button("Erase", UI_BG, UI_TEXT, 22, 8)
 	preview_btn = _make_button("👁", UI_BG, UI_TEXT, 22, 8)
 
-	# Zoom section
-	var zoom_lbl := Label.new()
-	zoom_lbl.text = "Zoom"
-	zoom_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	zoom_lbl.add_theme_font_size_override("font_size", 28)
-	zoom_lbl.add_theme_color_override("font_color", Color.WHITE)
-	col.add_child(zoom_lbl)
-
-	var zoom_row := HBoxContainer.new()
-	zoom_row.add_theme_constant_override("separation", 10)
-	col.add_child(zoom_row)
-
-	zoom_preset_btns.clear()
-	for zp in ["0x", "2x", "3x"]:
-		var zb := _make_button(zp, Color("#446897"), Color.WHITE, 26, 8)
-		zb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		zb.custom_minimum_size = Vector2(0, 74)
-		zb.pressed.connect(func():
-			canvas.set_zoom_preset(zp)
-			_update_zoom_preset_buttons(zp)
-		)
-		zoom_row.add_child(zb)
-		zoom_preset_btns[zp] = zb
-	_update_zoom_preset_buttons("0x")
-
-	# Right-docked 4-column Color Picker Drawer (instant select & close!)
+	# Right-docked Color Picker Drawer (same 310px width as the sidebar, instant select & close!)
 	palette_drawer = PanelContainer.new()
 	palette_drawer.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	palette_drawer.offset_left = -520
+	palette_drawer.offset_left = -310
 	palette_drawer.offset_right = 0
 	palette_drawer.add_theme_stylebox_override("panel", _make_stylebox(Color("#1E3350"), 0, Color("#FFFFFF"), 3))
 	palette_drawer.visible = false
@@ -595,17 +504,17 @@ func _build_stitch_view() -> void:
 
 	var d_pad := MarginContainer.new()
 	d_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	d_pad.add_theme_constant_override("margin_left", 10)
-	d_pad.add_theme_constant_override("margin_right", 10)
-	d_pad.add_theme_constant_override("margin_top", 10)
-	d_pad.add_theme_constant_override("margin_bottom", 10)
+	d_pad.add_theme_constant_override("margin_left", 8)
+	d_pad.add_theme_constant_override("margin_right", 8)
+	d_pad.add_theme_constant_override("margin_top", 8)
+	d_pad.add_theme_constant_override("margin_bottom", 8)
 	d_scroll.add_child(d_pad)
 
 	palette_grid = GridContainer.new()
-	palette_grid.columns = 4
+	palette_grid.columns = 3
 	palette_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	palette_grid.add_theme_constant_override("h_separation", 8)
-	palette_grid.add_theme_constant_override("v_separation", 8)
+	palette_grid.add_theme_constant_override("h_separation", 6)
+	palette_grid.add_theme_constant_override("v_separation", 6)
 	d_pad.add_child(palette_grid)
 	palette_bar = HBoxContainer.new() # unused compatibility stub
 
@@ -644,11 +553,11 @@ func _build_palette_bar(pal: Array) -> void:
 		var text_col := Color("#111111") if col.get_luminance() > 0.55 else Color("#FFFFFF")
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(114, 114)
+		btn.custom_minimum_size = Vector2(88, 88)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = sym + "\n0"
-		btn.add_theme_font_size_override("font_size", 26)
+		btn.add_theme_font_size_override("font_size", 22)
 		btn.add_theme_color_override("font_color", text_col)
 		btn.add_theme_color_override("font_hover_color", text_col)
 		btn.add_theme_color_override("font_pressed_color", text_col)
