@@ -25,8 +25,8 @@ var complete_overlay: Control
 var file_dialog: FileDialog
 var photo_cropper: PhotoCropper
 var crop_name_edit: LineEdit
-var crop_grid_w: int = 40
-var crop_grid_h: int = 40
+var crop_grid_w: int = 120
+var crop_grid_h: int = 160
 var crop_max_colors: int = 12
 var crop_size_btns: Array = []
 var crop_color_btns: Array = []

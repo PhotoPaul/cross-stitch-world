@@ -13,10 +13,8 @@ const CATEGORIES := [
 	"Custom",
 ]
 
-# Size presets from the design table (label, width, height)
+# Size presets from the design table (120x160 is the smallest resolution)
 const SIZE_PRESETS := [
-	{"label": "Mini 1:1\n40×40", "w": 40, "h": 40},
-	{"label": "Mini 3:4\n50×65", "w": 50, "h": 65},
 	{"label": "Portrait\n120×160", "w": 120, "h": 160},
 	{"label": "Landscape\n160×120", "w": 160, "h": 120},
 	{"label": "Wide 16:9\n240×135", "w": 240, "h": 135},
@@ -181,10 +179,16 @@ static func _load_image_pattern(id: String, title: String, category: String, dif
 static func _built_in_patterns() -> Array:
 	var list: Array = []
 	for item in [
-		["art_greenhouse_40", "Whimsical Greenhouse", "Mini / Icon", "Mini", "res://assets/patterns/greenhouse.jpg", 40, 40],
+		["art_greenhouse_120x160", "Whimsical Greenhouse", "Portrait", "Portrait", "res://assets/patterns/greenhouse.jpg", 120, 160],
 		["art_village_120x160", "Folk-Art Village", "Portrait", "Portrait", "res://assets/patterns/village.jpg", 120, 160],
+		["art_bookshop_120x160", "Magical Bookshop", "Portrait", "Portrait", "res://assets/patterns/bookshop.jpg", 120, 160],
+		["art_butterfly_120x160", "Butterfly Garden", "Portrait", "Portrait", "res://assets/patterns/butterfly_garden.jpg", 120, 160],
 		["art_coral_reef_160x120", "Vibrant Coral Reef", "Landscape", "Landscape", "res://assets/patterns/coral_reef.jpg", 160, 120],
+		["art_mushroom_160x120", "Mushroom Forest", "Landscape", "Landscape", "res://assets/patterns/mushroom_forest.jpg", 160, 120],
+		["art_harbor_160x120", "Mediterranean Harbor", "Landscape", "Landscape", "res://assets/patterns/harbor.jpg", 160, 120],
+		["art_koi_160x120", "Japanese Koi Garden", "Landscape", "Landscape", "res://assets/patterns/koi_garden.jpg", 160, 120],
 		["art_sky_market_240x135", "Cloud-Island Market", "Panorama", "Panorama", "res://assets/patterns/sky_market.jpg", 240, 135],
+		["art_balloons_240x135", "Balloon Festival", "Panorama", "Panorama", "res://assets/patterns/balloon_festival.jpg", 240, 135],
 	]:
 		var p := _load_image_pattern(item[0], item[1], item[2], item[3], item[4], int(item[5]), int(item[6]), 32)
 		if not p.is_empty():
