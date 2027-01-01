@@ -3,6 +3,7 @@ extends Control
 
 signal stitch_changed(stitched_count: int, total_stitches: int, color_counts: Dictionary)
 signal pattern_completed()
+signal replay_finished()
 signal color_auto_picked(color_id: int)
 signal wrong_stitch_attempted()
 
@@ -11,7 +12,15 @@ var grid_w: int = 0
 var grid_h: int = 0
 var target_grid: Array = []
 var stitched_grid: Array = []
+var stitch_order: Array = []
 var palette_map: Dictionary = {} # color_id -> Dictionary
+
+# Completion timelapse replay state
+var is_replaying: bool = false
+var replay_queue: Array = []
+var replay_cursor: float = 0.0
+var replay_rate: float = 60.0 # stitches per second
+var replay_pause_timer: float = 0.0
 
 var selected_color_id: int = 1
 var tool_mode: String = "stitch" # stitch, pan, erase
@@ -48,7 +57,7 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	resized.connect(_on_resized)
 
-func load_pattern(p: Dictionary, saved_stitched: Array = []) -> void:
+func load_pattern(p: Dictionary, saved_stitched: Array = [], saved_order: Array = []) -> void:
 	pattern = p
 	grid_w = int(p.get("width", 16))
 	grid_h = int(p.get("height", 16))
@@ -59,10 +68,16 @@ func load_pattern(p: Dictionary, saved_stitched: Array = []) -> void:
 
 	if saved_stitched.size() == grid_w * grid_h:
 		stitched_grid = saved_stitched.duplicate()
+		stitch_order = saved_order.duplicate()
 	else:
 		stitched_grid = []
 		stitched_grid.resize(grid_w * grid_h)
 		stitched_grid.fill(0)
+		stitch_order.clear()
+
+	is_replaying = false
+	replay_queue.clear()
+	replay_pause_timer = 0.0
 
 	undo_stack.clear()
 	redo_stack.clear()
@@ -125,11 +140,48 @@ func _process(delta: float) -> void:
 	if error_timer > 0.0:
 		error_timer = maxf(0.0, error_timer - delta)
 		dirty = true
+	if is_replaying:
+		if replay_pause_timer > 0.0:
+			replay_pause_timer = maxf(0.0, replay_pause_timer - delta)
+		else:
+			var prev_idx := int(floor(replay_cursor))
+			replay_cursor += replay_rate * delta
+			var new_idx := mini(int(floor(replay_cursor)), replay_queue.size())
+			for i in range(prev_idx, new_idx):
+				var cell_idx := int(replay_queue[i])
+				stitched_grid[cell_idx] = int(target_grid[cell_idx])
+			dirty = true
+			if new_idx >= replay_queue.size():
+				is_replaying = false
+				emit_signal("replay_finished")
 	if dirty:
 		queue_redraw()
 
+func start_completion_replay() -> void:
+	preview_mode = true
+	fit_to_view()
+	replay_queue.clear()
+	var seen: Dictionary = {}
+	for idx in stitch_order:
+		var i := int(idx)
+		if i >= 0 and i < target_grid.size() and int(target_grid[i]) > 0 and not seen.has(i):
+			replay_queue.append(i)
+			seen[i] = true
+	# Include any stitched cell missing from stitch_order
+	for i in range(target_grid.size()):
+		if int(target_grid[i]) > 0 and not seen.has(i):
+			replay_queue.append(i)
+			seen[i] = true
+	stitched_grid.fill(0)
+	replay_cursor = 0.0
+	replay_pause_timer = 0.35
+	# Aim for a crisp ~2.8s fast-forward replay
+	replay_rate = maxf(25.0, float(replay_queue.size()) / 2.8)
+	is_replaying = true
+	queue_redraw()
+
 func _gui_input(event: InputEvent) -> void:
-	if grid_w <= 0 or grid_h <= 0:
+	if grid_w <= 0 or grid_h <= 0 or is_replaying:
 		return
 
 	# Mouse wheel zoom
@@ -256,6 +308,8 @@ func _apply_at(pos: Vector2) -> void:
 
 	stitched_grid[idx] = target_id
 	current_stroke.append([idx, old_val, target_id])
+	if not stitch_order.has(idx):
+		stitch_order.append(idx)
 	if hint_cell == cell:
 		hint_cell = Vector2i(-1, -1)
 		hint_timer = 0.0
@@ -268,7 +322,7 @@ func _commit_stroke() -> void:
 	undo_stack.append(current_stroke.duplicate())
 	redo_stack.clear()
 	current_stroke.clear()
-	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h)
+	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h, stitch_order)
 	_check_complete()
 
 func undo() -> void:
@@ -328,8 +382,10 @@ func find_hint() -> void:
 
 func reset_progress() -> void:
 	stitched_grid.fill(0)
+	stitch_order.clear()
 	undo_stack.clear()
 	redo_stack.clear()
+	is_replaying = false
 	SaveManager.delete_progress(String(pattern.get("id", "")))
 	_emit_stats()
 	queue_redraw()

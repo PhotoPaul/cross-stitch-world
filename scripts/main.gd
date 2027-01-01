@@ -88,8 +88,6 @@ func _play_stitch_sfx() -> void:
 	if bool(SaveManager.settings.get("sound", true)):
 		sfx_player.stream = sfx_stitch
 		sfx_player.play()
-	if bool(SaveManager.settings.get("haptics", true)) and OS.has_feature("android"):
-		Input.vibrate_handheld(18)
 
 func _play_error_sfx() -> void:
 	if bool(SaveManager.settings.get("sound", true)):
@@ -394,6 +392,7 @@ func _build_stitch_view() -> void:
 	canvas.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	canvas.stitch_changed.connect(_on_stitch_changed)
 	canvas.pattern_completed.connect(_on_pattern_completed)
+	canvas.replay_finished.connect(_on_replay_finished)
 	canvas.color_auto_picked.connect(_on_color_auto_picked)
 	canvas.wrong_stitch_attempted.connect(_play_error_sfx)
 	stitch_view.add_child(canvas)
@@ -486,8 +485,9 @@ func _open_pattern(p: Dictionary) -> void:
 	stitch_title_lbl.text = String(p.get("title", "Pattern"))
 	var save := SaveManager.load_progress(String(p.get("id", "")))
 	var saved_arr: Array = save.get("stitched", [])
+	var saved_order: Array = save.get("stitch_order", [])
 	_build_palette_bar(p.get("palette", []))
-	canvas.load_pattern(p, saved_arr)
+	canvas.load_pattern(p, saved_arr, saved_order)
 	_set_tool_mode("stitch")
 	_show_view("stitch")
 
@@ -569,6 +569,10 @@ func _on_color_auto_picked(_cid: int) -> void:
 	_update_palette_selection()
 
 func _on_pattern_completed() -> void:
+	_update_tool_buttons()
+	canvas.start_completion_replay()
+
+func _on_replay_finished() -> void:
 	complete_overlay.visible = true
 
 # ---------------------------------------------------------------------------
@@ -907,6 +911,14 @@ func _build_complete_overlay() -> void:
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD
 	vbox.add_child(desc)
+
+	var replay_btn := _make_button("Replay Timelapse", UI_BG, UI_TEXT, 28, 14)
+	replay_btn.custom_minimum_size = Vector2(0, 72)
+	replay_btn.pressed.connect(func():
+		complete_overlay.visible = false
+		canvas.start_completion_replay()
+	)
+	vbox.add_child(replay_btn)
 
 	var preview_done := _make_button("View Finished Art", UI_BG, UI_TEXT, 28, 14)
 	preview_done.custom_minimum_size = Vector2(0, 72)

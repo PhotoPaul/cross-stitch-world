@@ -76,7 +76,7 @@ static func get_fabric_colors() -> Dictionary:
 static func _save_path(pattern_id: String) -> String:
 	return SAVES_DIR + pattern_id.replace("/", "_").replace(" ", "_") + ".json"
 
-static func save_progress(pattern_id: String, stitched: Array, width: int, height: int) -> void:
+static func save_progress(pattern_id: String, stitched: Array, width: int, height: int, stitch_order: Array = []) -> void:
 	ensure_dirs()
 	var total := 0
 	for v in stitched:
@@ -87,6 +87,7 @@ static func save_progress(pattern_id: String, stitched: Array, width: int, heigh
 		"width": width,
 		"height": height,
 		"stitched": stitched,
+		"stitch_order": stitch_order,
 		"stitched_count": total,
 		"updated_at": int(Time.get_unix_time_from_system()),
 	}
