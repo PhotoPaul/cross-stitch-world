@@ -62,51 +62,84 @@ func _ready() -> void:
 	resized.connect(_on_resized)
 
 func _generate_thread_texture(sz: int) -> ImageTexture:
-	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	# 1) Build a heightfield representing a plump, overlapping cross-stitch
+	var heights := PackedFloat32Array()
+	heights.resize(sz * sz)
+	var ao_map := PackedFloat32Array()
+	ao_map.resize(sz * sz)
 	var inv := 1.0 / float(sz - 1)
+
 	for y in range(sz):
-		var v := float(y) * inv - 0.5 # -0.5 .. 0.5
+		var v := float(y) * inv - 0.5
 		for x in range(sz):
-			var u := float(x) * inv - 0.5 # -0.5 .. 0.5
+			var u := float(x) * inv - 0.5
+			var idx := y * sz + x
 
-			# Distance to main diagonals: top stitch (/) and bottom stitch (\)
-			var d_slash := absf(u + v) * 0.70710678
-			var d_back := absf(u - v) * 0.70710678
-
-			# Position along each diagonal for twisted fiber strand ridges
+			# Distances to the two stitch diagonals
+			var d_slash := absf(u + v) * 0.70710678 # top thread (/)
+			var d_back := absf(u - v) * 0.70710678  # bottom thread (\)
 			var p_slash := (u - v) * 0.70710678
 			var p_back := (u + v) * 0.70710678
 
-			# Full-coverage plump base weave
-			var edge_ao := 1.0 - smoothstep(0.36, 0.5, maxf(absf(u), absf(v))) * 0.24
-			var base := 0.80 * edge_ao
+			# Rounded square tuck along edges so each stitch pops upward
+			var edge_d := maxf(absf(u), absf(v))
+			var seam_ao := 1.0 - smoothstep(0.37, 0.50, edge_d) * 0.42
+			var h := 0.22 * (1.0 - smoothstep(0.36, 0.50, edge_d))
 
-			# Thread strand twist waves
-			var strand_slash := 0.90 + 0.10 * sin(d_slash * 95.0 + p_slash * 10.0)
-			var strand_back := 0.90 + 0.10 * sin(d_back * 95.0 + p_back * 10.0)
-			var micro := 0.97 + 0.03 * sin(u * 130.0) * cos(v * 130.0)
+			# Bottom diagonal thread (\) — cylindrical cross-section
+			var r_back := 0.34
+			if d_back < r_back:
+				var nb := d_back / r_back
+				var cyl_b := sqrt(maxf(0.0, 1.0 - nb * nb))
+				var groove_b := 0.055 * sin(d_back * 92.0 + p_back * 8.0)
+				var hb := (0.48 + 0.14 * (1.0 - absf(p_back))) * cyl_b + groove_b * cyl_b
+				h = maxf(h, hb)
 
-			var lum := base
+			# Soft shadow where top thread crosses over bottom thread
+			var cross_shadow := 1.0
+			var r_slash := 0.33
+			if d_slash >= r_slash and d_slash < r_slash + 0.12:
+				cross_shadow = lerpf(0.68, 1.0, (d_slash - r_slash) / 0.12)
 
-			# Bottom diagonal (\)
-			var w_back := 1.0 - smoothstep(0.18, 0.42, d_back)
-			if w_back > 0.0:
-				var pillow_back := 1.0 - pow(clampf(d_back / 0.42, 0.0, 1.0), 2.0) * 0.28
-				var val_back := (0.94 * pillow_back) * strand_back
-				lum = lerpf(lum, val_back, w_back)
+			# Top diagonal thread (/) — taller cylindrical cross-section on top
+			if d_slash < r_slash:
+				var ns := d_slash / r_slash
+				var cyl_s := sqrt(maxf(0.0, 1.0 - ns * ns))
+				var groove_s := 0.065 * sin(d_slash * 96.0 + p_slash * 9.0)
+				var hs := (0.86 + 0.16 * (1.0 - absf(p_slash))) * cyl_s + groove_s * cyl_s
+				h = maxf(h, hs + 0.08 * cyl_s)
+				cross_shadow = 1.0
 
-			# Top diagonal (/) — slightly brighter with silky sheen & soft shadow over bottom stitch
-			var shadow_slash := (1.0 - smoothstep(0.24, 0.40, d_slash)) * 0.14
-			lum -= shadow_slash * (1.0 - (1.0 - smoothstep(0.14, 0.34, d_slash)))
-			var w_slash := 1.0 - smoothstep(0.20, 0.40, d_slash)
-			if w_slash > 0.0:
-				var pillow_slash := 1.0 - pow(clampf(d_slash / 0.40, 0.0, 1.0), 2.0) * 0.22
-				var sheen := 0.08 * exp(-d_slash * d_slash * 38.0) * (1.0 - absf(p_slash) * 0.7)
-				var val_slash := (1.0 * pillow_slash + sheen) * strand_slash
-				lum = lerpf(lum, val_slash, w_slash)
+			heights[idx] = h
+			ao_map[idx] = seam_ao * cross_shadow
 
-			lum = clampf(lum * micro, 0.52, 1.0)
+	# 2) Shade heightfield with directional top-left light + Blinn-Phong specular
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var light_dir := Vector3(-0.52, -0.62, 0.78).normalized()
+	var view_dir := Vector3(0.0, 0.0, 1.0)
+	var half_vec := (light_dir + view_dir).normalized()
+	var bump_strength := 5.2
+
+	for y in range(sz):
+		var ym := maxi(0, y - 1)
+		var yp := mini(sz - 1, y + 1)
+		for x in range(sz):
+			var xm := maxi(0, x - 1)
+			var xp := mini(sz - 1, x + 1)
+			var idx := y * sz + x
+
+			var hx := (heights[y * sz + xp] - heights[y * sz + xm]) * bump_strength
+			var hy := (heights[yp * sz + x] - heights[ym * sz + x]) * bump_strength
+			var n := Vector3(-hx, -hy, 1.0).normalized()
+
+			var diff := maxf(0.0, n.dot(light_dir))
+			var spec := pow(maxf(0.0, n.dot(half_vec)), 18.0) * 0.28
+			var ambient := 0.42
+
+			var lum := (ambient + diff * 0.62 + spec) * ao_map[idx]
+			lum = clampf(lum, 0.28, 1.0)
 			img.set_pixel(x, y, Color(lum, lum, lum, 1.0))
+
 	return ImageTexture.create_from_image(img)
 
 func load_pattern(p: Dictionary, saved_stitched: Array = [], saved_order: Array = []) -> void:
