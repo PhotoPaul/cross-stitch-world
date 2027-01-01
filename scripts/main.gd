@@ -750,12 +750,18 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 		if palette_buttons.has(cid):
 			var info: Dictionary = palette_buttons[cid]
 			var btn: Button = info["btn"]
-			var rem := int(counts[cid]["total"]) - int(counts[cid]["done"])
+			var rem := maxi(0, int(counts[cid]["total"]) - int(counts[cid]["done"]))
 			btn.text = "%s\n%s" % [String(info["sym"]), "✓" if rem == 0 else str(rem)]
-			if cid == canvas.selected_color_id and sidebar_sym_lbl and sidebar_count_lbl and sidebar_swatch_panel:
-				sidebar_sym_lbl.text = String(info["sym"])
-				sidebar_count_lbl.text = "✓" if rem == 0 else str(rem)
-				sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(info["col"], 4))
+	if counts.has(canvas.selected_color_id) and palette_buttons.has(canvas.selected_color_id):
+		var sel_id := canvas.selected_color_id
+		var sel_info: Dictionary = palette_buttons[sel_id]
+		var sel_rem := maxi(0, int(counts[sel_id]["total"]) - int(counts[sel_id]["done"]))
+		if sidebar_sym_lbl:
+			sidebar_sym_lbl.text = String(sel_info["sym"])
+		if sidebar_count_lbl:
+			sidebar_count_lbl.text = "✓" if sel_rem == 0 else str(sel_rem)
+		if sidebar_swatch_panel:
+			sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(sel_info["col"], 4))
 	_update_palette_selection()
 
 func _on_color_auto_picked(_cid: int) -> void:

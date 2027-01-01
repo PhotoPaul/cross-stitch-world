@@ -303,6 +303,7 @@ func _process(delta: float) -> void:
 			if new_idx >= replay_queue.size():
 				is_replaying = false
 				awaiting_complete_tap = true
+				_emit_stats()
 				emit_signal("replay_finished")
 	if pending_stitch and not is_two_finger_pan and touches.size() < 2:
 		pending_stitch_timer += delta
@@ -532,6 +533,7 @@ func _commit_stroke() -> void:
 	redo_stack.clear()
 	current_stroke.clear()
 	SaveManager.save_progress(String(pattern.get("id", "")), stitched_grid, grid_w, grid_h, stitch_order)
+	_emit_stats()
 	_check_complete()
 
 func undo() -> void:
