@@ -606,10 +606,10 @@ func _build_stitch_view() -> void:
 	mode_erase_btn = _make_button("Erase", UI_BG, UI_TEXT, 22, 8)
 	preview_btn = _make_button("👁", UI_BG, UI_TEXT, 22, 8)
 
-	# Right-docked Color Picker Drawer (same 310px width as the sidebar, instant select & close!)
+	# Right-docked Color Picker Drawer (double width = 620px when open, hides back to 310px sidebar when closed)
 	palette_drawer = PanelContainer.new()
 	palette_drawer.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
-	palette_drawer.offset_left = -310
+	palette_drawer.offset_left = -620
 	palette_drawer.offset_right = 0
 	palette_drawer.add_theme_stylebox_override("panel", _make_stylebox(Color("#1E3350"), 0, Color("#FFFFFF"), 3))
 	palette_drawer.visible = false
