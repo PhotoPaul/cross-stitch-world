@@ -1,7 +1,7 @@
 class_name PatternLibrary
 extends RefCounted
 
-const SYMBOLS := "123456789ABCDEFGHJKLMNPQRSTUVWXYZ"
+const SYMBOLS := "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 const CATEGORIES := [
 	"All",
@@ -114,6 +114,26 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 				elif threshold >= 9:
 					cid = ((cid - 3 + 13) % (psize - 2)) + 3
 			grid[y * w + x] = cid
+	# Re-assign symbols in reading order (top-left square is always A, then next new color is B, C, ... Z, 0-9)
+	var old_to_new: Dictionary = {}
+	var new_pal: Array = []
+	var next_id := 1
+	for i in range(grid.size()):
+		var oid := int(grid[i])
+		if oid <= 0:
+			continue
+		if not old_to_new.has(oid):
+			old_to_new[oid] = next_id
+			var orig: Dictionary = pal[oid - 1]
+			new_pal.append({
+				"id": next_id,
+				"symbol": SYMBOLS.substr((next_id - 1) % SYMBOLS.length(), 1),
+				"hex": orig["hex"],
+				"name": orig.get("name", "Color " + str(next_id)),
+				"code": orig.get("code", str(100 + next_id)),
+			})
+			next_id += 1
+		grid[i] = int(old_to_new[oid])
 	return {
 		"id": id,
 		"title": title,
@@ -121,7 +141,7 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 		"difficulty": difficulty,
 		"width": w,
 		"height": h,
-		"palette": pal,
+		"palette": new_pal,
 		"grid": grid,
 		"total_stitches": w * h,
 		"is_custom": false,
