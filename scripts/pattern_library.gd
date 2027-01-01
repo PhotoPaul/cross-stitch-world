@@ -64,10 +64,30 @@ static func _make_palette(entries: Array) -> Array:
 			"id": i + 1,
 			"symbol": SYMBOLS.substr(i % SYMBOLS.length(), 1),
 			"hex": e["hex"],
-			"name": e["name"],
+			"name": e.get("name", "Color " + str(i + 1)),
 			"code": e.get("code", str(100 + i)),
 		})
 	return pal
+
+static func _rainbow_32() -> Array:
+	var out: Array = []
+	for i in range(32):
+		var h := float(i) / 32.0
+		var c := Color.from_hsv(h, 0.95, 0.98)
+		out.append({"hex": "#" + c.to_html(false), "name": "Rainbow " + str(i + 1), "code": "RB" + str(i + 1)})
+	return out
+
+static func _ramp_32(stops: Array, prefix: String) -> Array:
+	var out: Array = []
+	var n := stops.size() - 1
+	for i in range(32):
+		var t := float(i) / 31.0
+		var seg := clampf(t * float(n), 0.0, float(n) - 0.0001)
+		var idx := int(floor(seg))
+		var f := seg - float(idx)
+		var c := Color(String(stops[idx])).lerp(Color(String(stops[idx + 1])), f)
+		out.append({"hex": "#" + c.to_html(false), "name": prefix + " " + str(i + 1), "code": prefix.substr(0, 2).to_upper() + str(i + 1)})
+	return out
 
 static func _build_procedural(id: String, title: String, category: String, difficulty: String, w: int, h: int, entries: Array, fn: Callable) -> Dictionary:
 	var pal := _make_palette(entries)
@@ -77,7 +97,7 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 		var v := float(y) / float(maxi(1, h - 1))
 		for x in range(w):
 			var u := float(x) / float(maxi(1, w - 1))
-			grid[y * w + x] = int(fn.call(u, v))
+			grid[y * w + x] = clampi(int(fn.call(u, v)), 1, pal.size())
 	return {
 		"id": id,
 		"title": title,
@@ -91,104 +111,81 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 		"is_custom": false,
 	}
 
-static func _fn_mandala(u: float, v: float) -> int:
+static func _fn_rainbow_spiral(u: float, v: float) -> int:
 	var dx := u - 0.5
 	var dy := v - 0.5
 	var r := sqrt(dx * dx + dy * dy)
-	var a := atan2(dy, dx)
-	var petals := absf(cos(a * 4.0))
-	if r < 0.08:
-		return 3
-	if r < 0.16 + petals * 0.10:
-		return 4
-	if r < 0.28 + petals * 0.12:
-		return 5
-	if r < 0.42:
-		return 2
-	return 1
+	var a := (atan2(dy, dx) + PI) / TAU
+	var t := fmod(a + r * 2.2, 1.0)
+	return int(floor(t * 32.0)) + 1
 
 static func _fn_tulip(u: float, v: float) -> int:
 	var dx := u - 0.5
 	if v < 0.45:
-		var dy := (v - 0.28) / 0.20
-		var d := sqrt((dx * 2.6) * (dx * 2.6) + dy * dy)
-		if d < 0.55:
-			return 5
-		if d < 0.85:
-			return 4
-	if absf(dx) < 0.04 and v >= 0.42 and v < 0.90:
-		return 2
-	if v > 0.58 and v < 0.88:
-		if absf(dx - (0.88 - v) * 0.7) < 0.08:
-			return 3
-		if absf(dx + (0.88 - v) * 0.7) < 0.08:
-			return 3
-	return 1
+		var dy := (v - 0.27) / 0.20
+		var d := sqrt((dx * 2.5) * (dx * 2.5) + dy * dy)
+		if d < 0.88:
+			return 18 + int(clampf((1.0 - d) * 14.0, 0.0, 14.0))
+	if absf(dx) < 0.045 and v >= 0.42 and v < 0.90:
+		return 10 + int(clampf((1.0 - absf(dx) / 0.045) * 4.0, 0.0, 4.0))
+	if v > 0.56 and v < 0.88:
+		if absf(dx - (0.88 - v) * 0.7) < 0.09 or absf(dx + (0.88 - v) * 0.7) < 0.09:
+			return 11 + int(clampf((v - 0.56) * 18.0, 0.0, 6.0))
+	return 1 + int(clampf(v * 9.0, 0.0, 8.0))
 
 static func _fn_moon(u: float, v: float) -> int:
 	var dx := u - 0.5
-	var dy := (v - 0.30) * 1.33
+	var dy := (v - 0.28) * 1.33
 	var d := sqrt(dx * dx + dy * dy)
+	if v > 0.74 + 0.07 * sin(u * 14.0):
+		return 1 + int(clampf((1.0 - v) * 18.0, 0.0, 5.0))
 	if d < 0.16:
-		return 3
-	if d < 0.25:
-		return 4
-	if v > 0.72 + 0.08 * sin(u * 12.0):
-		return 5
-	if v > 0.45:
-		return 2
-	return 1
+		return 28 + int(clampf((1.0 - d / 0.16) * 4.0, 0.0, 4.0))
+	if d < 0.36:
+		return 18 + int(clampf((1.0 - (d - 0.16) / 0.20) * 10.0, 0.0, 9.0))
+	return 6 + int(clampf(v * 14.0, 0.0, 11.0))
 
 static func _fn_sunset(u: float, v: float) -> int:
 	var ridge1 := 0.58 + 0.10 * sin(u * 7.0 + 0.6)
 	var ridge2 := 0.72 + 0.08 * cos(u * 11.0)
 	if v > ridge2:
-		return 6
+		return 1 + int(clampf((1.0 - v) * 14.0, 0.0, 4.0))
 	if v > ridge1:
-		return 5
+		return 5 + int(clampf((1.0 - v) * 12.0, 0.0, 5.0))
 	var sd := sqrt((u - 0.5) * (u - 0.5) + (v - 0.42) * (v - 0.42))
-	if sd < 0.14:
-		return 4
-	if v > 0.36:
-		return 3
-	if v > 0.18:
-		return 2
-	return 1
+	if sd < 0.15:
+		return 27 + int(clampf((1.0 - sd / 0.15) * 5.0, 0.0, 5.0))
+	return 10 + int(clampf(v * 28.0, 0.0, 16.0))
 
 static func _fn_coast(u: float, v: float) -> int:
 	if v > 0.80 + 0.04 * sin(u * 14.0):
-		return 6
-	if v > 0.56:
-		return 5 if (int(floor(v * 35.0 + sin(u * 28.0))) % 2 == 0) else 4
-	if v < 0.25 and absf(sin(u * 9.0) * cos(v * 18.0)) > 0.55:
-		return 3
-	if v > 0.38:
-		return 2
-	return 1
+		return 25 + int(clampf((v - 0.76) * 28.0, 0.0, 7.0))
+	if v > 0.55:
+		var wave := sin(u * 28.0 + v * 40.0) * 0.5 + 0.5
+		return 1 + int(clampf(wave * 11.0, 0.0, 11.0))
+	if v < 0.26 and absf(sin(u * 9.0) * cos(v * 18.0)) > 0.52:
+		return 22 + int(clampf((0.26 - v) * 12.0, 0.0, 3.0))
+	return 13 + int(clampf((1.0 - v) * 16.0, 0.0, 9.0))
 
-static func _fn_mosaic(u: float, v: float) -> int:
+static func _fn_rainbow_prism(u: float, v: float) -> int:
 	var dx := u - 0.5
 	var dy := v - 0.5
 	var r := sqrt(dx * dx + dy * dy)
-	var a := atan2(dy, dx) + PI
-	return (int(floor(r * 10.0 + a * 0.955)) % 6) + 1
+	var a := (atan2(dy, dx) + PI) / TAU
+	var wave := sin(u * 10.0) * 0.08 + cos(v * 10.0) * 0.08
+	var t := fmod(absf(r * 3.0 + a * 2.0 + wave), 1.0)
+	return int(floor(t * 32.0)) + 1
 
 static func _built_in_patterns() -> Array:
 	return [
 		_build_procedural(
-			"mini_mandala_40",
-			"Compass Mandala",
+			"mini_rainbow_40",
+			"Rainbow Spiral",
 			"Mini / Icon",
 			"Mini",
 			40, 40,
-			[
-				{"hex": "#1B4965", "name": "Navy", "code": "311"},
-				{"hex": "#30C2EC", "name": "Sky", "code": "996"},
-				{"hex": "#F7D138", "name": "Gold", "code": "742"},
-				{"hex": "#E31D42", "name": "Ruby", "code": "666"},
-				{"hex": "#FFFFFF", "name": "Snow", "code": "B5200"},
-			],
-			Callable(PatternLibrary, "_fn_mandala")
+			_rainbow_32(),
+			Callable(PatternLibrary, "_fn_rainbow_spiral")
 		),
 		_build_procedural(
 			"mini_tulip_50x65",
@@ -196,13 +193,7 @@ static func _built_in_patterns() -> Array:
 			"Mini / Icon",
 			"Mini",
 			50, 65,
-			[
-				{"hex": "#F5ECD7", "name": "Cream", "code": "712"},
-				{"hex": "#2D6326", "name": "Stem", "code": "700"},
-				{"hex": "#7FB335", "name": "Leaf", "code": "906"},
-				{"hex": "#E24874", "name": "Rose", "code": "602"},
-				{"hex": "#FF9EB0", "name": "Blush", "code": "604"},
-			],
+			_ramp_32(["#EAF4F8", "#8AD0E6", "#1C5066", "#2D6326", "#7FB335", "#D9383A", "#FF6FA5", "#FFE5EE"], "Tulip"),
 			Callable(PatternLibrary, "_fn_tulip")
 		),
 		_build_procedural(
@@ -211,13 +202,7 @@ static func _built_in_patterns() -> Array:
 			"Portrait",
 			"Portrait",
 			120, 160,
-			[
-				{"hex": "#1B2A49", "name": "Midnight", "code": "311"},
-				{"hex": "#304C89", "name": "Indigo", "code": "798"},
-				{"hex": "#FDE74C", "name": "Moon", "code": "307"},
-				{"hex": "#F78B13", "name": "Glow", "code": "970"},
-				{"hex": "#2D4F2B", "name": "Pine", "code": "700"},
-			],
+			_ramp_32(["#0F172A", "#1E2F5A", "#304C89", "#6B4E9B", "#F78B13", "#FDE74C", "#FFF9C4"], "Moon"),
 			Callable(PatternLibrary, "_fn_moon")
 		),
 		_build_procedural(
@@ -226,14 +211,7 @@ static func _built_in_patterns() -> Array:
 			"Landscape",
 			"Landscape",
 			160, 120,
-			[
-				{"hex": "#803A6B", "name": "Dusk", "code": "552"},
-				{"hex": "#E24874", "name": "Coral", "code": "602"},
-				{"hex": "#F78B13", "name": "Amber", "code": "970"},
-				{"hex": "#FFBC3B", "name": "Sun", "code": "742"},
-				{"hex": "#2B3A67", "name": "Ridge", "code": "311"},
-				{"hex": "#1B1B1E", "name": "Peak", "code": "310"},
-			],
+			_ramp_32(["#12131A", "#2B3A67", "#6B2D5C", "#E24874", "#F78B13", "#FFBC3B", "#FFF49C"], "Sunset"),
 			Callable(PatternLibrary, "_fn_sunset")
 		),
 		_build_procedural(
@@ -242,30 +220,16 @@ static func _built_in_patterns() -> Array:
 			"Panorama",
 			"Panorama",
 			250, 125,
-			[
-				{"hex": "#30C2EC", "name": "Sky", "code": "996"},
-				{"hex": "#8AD0E6", "name": "Mist", "code": "995"},
-				{"hex": "#FFFFFF", "name": "Cloud", "code": "B5200"},
-				{"hex": "#1C5066", "name": "Ocean", "code": "311"},
-				{"hex": "#466A8E", "name": "Wave", "code": "798"},
-				{"hex": "#FBD5BB", "name": "Sand", "code": "945"},
-			],
+			_ramp_32(["#0F3D5E", "#1C6E8C", "#30C2EC", "#8AD0E6", "#FFFFFF", "#FBD5BB", "#E5B278"], "Coast"),
 			Callable(PatternLibrary, "_fn_coast")
 		),
 		_build_procedural(
-			"epic_mosaic_250x250",
-			"Prism Mosaic",
+			"epic_rainbow_prism_250x250",
+			"Rainbow Prism",
 			"Epic",
 			"Epic",
 			250, 250,
-			[
-				{"hex": "#1B4965", "name": "Navy", "code": "311"},
-				{"hex": "#30C2EC", "name": "Cyan", "code": "996"},
-				{"hex": "#7FB335", "name": "Lime", "code": "906"},
-				{"hex": "#FFBC3B", "name": "Gold", "code": "742"},
-				{"hex": "#E31D42", "name": "Ruby", "code": "666"},
-				{"hex": "#803A6B", "name": "Plum", "code": "552"},
-			],
-			Callable(PatternLibrary, "_fn_mosaic")
+			_rainbow_32(),
+			Callable(PatternLibrary, "_fn_rainbow_prism")
 		),
 	]
