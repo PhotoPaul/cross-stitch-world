@@ -69,24 +69,23 @@ static func _make_palette(entries: Array) -> Array:
 		})
 	return pal
 
-static func _rainbow_32() -> Array:
+# 32 deliberately high-contrast colors using golden-angle hue separation
+# and alternating bright / vivid / deep / neutral bands so neighbors never blend together.
+static func _contrast_32(seed_hue: float = 0.0) -> Array:
 	var out: Array = []
+	var golden := 0.38196601125
 	for i in range(32):
-		var h := float(i) / 32.0
-		var c := Color.from_hsv(h, 0.95, 0.98)
-		out.append({"hex": "#" + c.to_html(false), "name": "Rainbow " + str(i + 1), "code": "RB" + str(i + 1)})
-	return out
-
-static func _ramp_32(stops: Array, prefix: String) -> Array:
-	var out: Array = []
-	var n := stops.size() - 1
-	for i in range(32):
-		var t := float(i) / 31.0
-		var seg := clampf(t * float(n), 0.0, float(n) - 0.0001)
-		var idx := int(floor(seg))
-		var f := seg - float(idx)
-		var c := Color(String(stops[idx])).lerp(Color(String(stops[idx + 1])), f)
-		out.append({"hex": "#" + c.to_html(false), "name": prefix + " " + str(i + 1), "code": prefix.substr(0, 2).to_upper() + str(i + 1)})
+		if i == 0:
+			out.append({"hex": "#111318", "name": "Obsidian", "code": "HC1"})
+		elif i == 1:
+			out.append({"hex": "#FFFFFF", "name": "Pure White", "code": "HC2"})
+		else:
+			var h := fmod(seed_hue + float(i) * golden, 1.0)
+			var mode := i % 3
+			var s := 0.96 if mode == 0 else (0.88 if mode == 1 else 0.95)
+			var v := 0.98 if mode == 0 else (0.62 if mode == 1 else 0.85)
+			var c := Color.from_hsv(h, s, v)
+			out.append({"hex": "#" + c.to_html(false), "name": "Tone " + str(i + 1), "code": "HC" + str(i + 1)})
 	return out
 
 static func _build_procedural(id: String, title: String, category: String, difficulty: String, w: int, h: int, entries: Array, fn: Callable) -> Dictionary:
@@ -111,125 +110,129 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 		"is_custom": false,
 	}
 
-static func _fn_rainbow_spiral(u: float, v: float) -> int:
+static func _fn_pop_burst(u: float, v: float) -> int:
 	var dx := u - 0.5
 	var dy := v - 0.5
 	var r := sqrt(dx * dx + dy * dy)
 	var a := (atan2(dy, dx) + PI) / TAU
-	var t := fmod(a + r * 2.2, 1.0)
-	return int(floor(t * 32.0)) + 1
+	var ring := int(floor(r * 7.0))
+	var wedge := int(floor(a * 12.0))
+	if r < 0.08:
+		return 2
+	return ((ring * 7 + wedge * 5) % 30) + 3
 
-static func _fn_tulip(u: float, v: float) -> int:
-	var dx := u - 0.5
-	if v < 0.45:
-		var dy := (v - 0.27) / 0.20
-		var d := sqrt((dx * 2.5) * (dx * 2.5) + dy * dy)
-		if d < 0.88:
-			return 18 + int(clampf((1.0 - d) * 14.0, 0.0, 14.0))
-	if absf(dx) < 0.045 and v >= 0.42 and v < 0.90:
-		return 10 + int(clampf((1.0 - absf(dx) / 0.045) * 4.0, 0.0, 4.0))
-	if v > 0.56 and v < 0.88:
-		if absf(dx - (0.88 - v) * 0.7) < 0.09 or absf(dx + (0.88 - v) * 0.7) < 0.09:
-			return 11 + int(clampf((v - 0.56) * 18.0, 0.0, 6.0))
-	return 1 + int(clampf(v * 9.0, 0.0, 8.0))
+static func _fn_harlequin(u: float, v: float) -> int:
+	var d1 := int(floor((u + v) * 8.0))
+	var d2 := int(floor((u - v + 1.0) * 8.0))
+	var f1 := fmod((u + v) * 8.0, 1.0)
+	var f2 := fmod((u - v + 1.0) * 8.0, 1.0)
+	if f1 < 0.07 or f2 < 0.07:
+		return 1 # crisp dark seam
+	return ((d1 * 11 + d2 * 7) % 31) + 2
 
-static func _fn_moon(u: float, v: float) -> int:
-	var dx := u - 0.5
-	var dy := (v - 0.28) * 1.33
-	var d := sqrt(dx * dx + dy * dy)
-	if v > 0.74 + 0.07 * sin(u * 14.0):
-		return 1 + int(clampf((1.0 - v) * 18.0, 0.0, 5.0))
-	if d < 0.16:
-		return 28 + int(clampf((1.0 - d / 0.16) * 4.0, 0.0, 4.0))
-	if d < 0.36:
-		return 18 + int(clampf((1.0 - (d - 0.16) / 0.20) * 10.0, 0.0, 9.0))
-	return 6 + int(clampf(v * 14.0, 0.0, 11.0))
+static func _fn_stained_glass(u: float, v: float) -> int:
+	var gx := u * 6.0
+	var gy := v * 8.0
+	var ix := int(floor(gx))
+	var iy := int(floor(gy))
+	var fx := gx - float(ix)
+	var fy := gy - float(iy)
+	if fx < 0.06 or fy < 0.06 or absf(fx - fy) < 0.05:
+		return 1 # bold black lead line
+	var tri := 1 if fx > fy else 0
+	return ((ix * 13 + iy * 7 + tri * 17) % 31) + 2
 
-static func _fn_sunset(u: float, v: float) -> int:
-	var ridge1 := 0.58 + 0.10 * sin(u * 7.0 + 0.6)
-	var ridge2 := 0.72 + 0.08 * cos(u * 11.0)
-	if v > ridge2:
-		return 1 + int(clampf((1.0 - v) * 14.0, 0.0, 4.0))
-	if v > ridge1:
-		return 5 + int(clampf((1.0 - v) * 12.0, 0.0, 5.0))
-	var sd := sqrt((u - 0.5) * (u - 0.5) + (v - 0.42) * (v - 0.42))
-	if sd < 0.15:
-		return 27 + int(clampf((1.0 - sd / 0.15) * 5.0, 0.0, 5.0))
-	return 10 + int(clampf(v * 28.0, 0.0, 16.0))
+static func _fn_neon_arcade(u: float, v: float) -> int:
+	if v > 0.42:
+		var bx := int(floor(u * 10.0))
+		var h_cut := 0.42 + fmod(float(bx * 37) * 0.017, 0.28)
+		if v > h_cut:
+			var wx := fmod(u * 40.0, 1.0)
+			var wy := fmod(v * 30.0, 1.0)
+			if wx > 0.25 and wx < 0.75 and wy > 0.25 and wy < 0.75:
+				return ((bx * 9 + int(floor(v * 15.0)) * 5) % 30) + 3
+			return 1 if bx % 2 == 0 else 2
+	var band := int(floor(v * 10.0))
+	var col := int(floor(u * 16.0))
+	return ((band * 11 + col * 3) % 30) + 3
 
-static func _fn_coast(u: float, v: float) -> int:
-	if v > 0.80 + 0.04 * sin(u * 14.0):
-		return 25 + int(clampf((v - 0.76) * 28.0, 0.0, 7.0))
-	if v > 0.55:
-		var wave := sin(u * 28.0 + v * 40.0) * 0.5 + 0.5
-		return 1 + int(clampf(wave * 11.0, 0.0, 11.0))
-	if v < 0.26 and absf(sin(u * 9.0) * cos(v * 18.0)) > 0.52:
-		return 22 + int(clampf((0.26 - v) * 12.0, 0.0, 3.0))
-	return 13 + int(clampf((1.0 - v) * 16.0, 0.0, 9.0))
+static func _fn_festival(u: float, v: float) -> int:
+	var row := int(floor(v * 5.0))
+	var fy := fmod(v * 5.0, 1.0)
+	var fx := fmod(u * 12.0 + float(row) * 0.5, 1.0)
+	var flag_id := int(floor(u * 12.0 + float(row) * 0.5))
+	if fy < 0.08:
+		return 1
+	if absf(fx - 0.5) * 2.0 < (1.0 - fy):
+		return ((row * 13 + flag_id * 7) % 30) + 3
+	return 2
 
-static func _fn_rainbow_prism(u: float, v: float) -> int:
-	var dx := u - 0.5
-	var dy := v - 0.5
-	var r := sqrt(dx * dx + dy * dy)
-	var a := (atan2(dy, dx) + PI) / TAU
-	var wave := sin(u * 10.0) * 0.08 + cos(v * 10.0) * 0.08
-	var t := fmod(absf(r * 3.0 + a * 2.0 + wave), 1.0)
-	return int(floor(t * 32.0)) + 1
+static func _fn_kaleidoscope(u: float, v: float) -> int:
+	var ax := absf(u - 0.5) * 2.0
+	var ay := absf(v - 0.5) * 2.0
+	var tx := int(floor(ax * 8.0))
+	var ty := int(floor(ay * 8.0))
+	var fx := fmod(ax * 8.0, 1.0)
+	var fy := fmod(ay * 8.0, 1.0)
+	if fx < 0.06 or fy < 0.06:
+		return 1
+	var ring := int(floor(sqrt(ax * ax + ay * ay) * 6.0))
+	return ((tx * 9 + ty * 13 + ring * 5) % 31) + 2
 
 static func _built_in_patterns() -> Array:
 	return [
 		_build_procedural(
-			"mini_rainbow_40",
-			"Rainbow Spiral",
+			"mini_pop_burst_40",
+			"Pop-Art Burst",
 			"Mini / Icon",
 			"Mini",
 			40, 40,
-			_rainbow_32(),
-			Callable(PatternLibrary, "_fn_rainbow_spiral")
+			_contrast_32(0.02),
+			Callable(PatternLibrary, "_fn_pop_burst")
 		),
 		_build_procedural(
-			"mini_tulip_50x65",
-			"Emerald Tulip",
+			"mini_harlequin_50x65",
+			"Harlequin Quilt",
 			"Mini / Icon",
 			"Mini",
 			50, 65,
-			_ramp_32(["#EAF4F8", "#8AD0E6", "#1C5066", "#2D6326", "#7FB335", "#D9383A", "#FF6FA5", "#FFE5EE"], "Tulip"),
-			Callable(PatternLibrary, "_fn_tulip")
+			_contrast_32(0.18),
+			Callable(PatternLibrary, "_fn_harlequin")
 		),
 		_build_procedural(
-			"portrait_moon_120x160",
-			"Lantern Moon",
+			"portrait_stained_120x160",
+			"Stained Glass",
 			"Portrait",
 			"Portrait",
 			120, 160,
-			_ramp_32(["#0F172A", "#1E2F5A", "#304C89", "#6B4E9B", "#F78B13", "#FDE74C", "#FFF9C4"], "Moon"),
-			Callable(PatternLibrary, "_fn_moon")
+			_contrast_32(0.35),
+			Callable(PatternLibrary, "_fn_stained_glass")
 		),
 		_build_procedural(
-			"landscape_sunset_160x120",
-			"Alpine Sunset",
+			"landscape_arcade_160x120",
+			"Neon Arcade",
 			"Landscape",
 			"Landscape",
 			160, 120,
-			_ramp_32(["#12131A", "#2B3A67", "#6B2D5C", "#E24874", "#F78B13", "#FFBC3B", "#FFF49C"], "Sunset"),
-			Callable(PatternLibrary, "_fn_sunset")
+			_contrast_32(0.54),
+			Callable(PatternLibrary, "_fn_neon_arcade")
 		),
 		_build_procedural(
-			"panorama_coast_250x125",
-			"Coastal Horizon",
+			"panorama_festival_250x125",
+			"Festival Bunting",
 			"Panorama",
 			"Panorama",
 			250, 125,
-			_ramp_32(["#0F3D5E", "#1C6E8C", "#30C2EC", "#8AD0E6", "#FFFFFF", "#FBD5BB", "#E5B278"], "Coast"),
-			Callable(PatternLibrary, "_fn_coast")
+			_contrast_32(0.71),
+			Callable(PatternLibrary, "_fn_festival")
 		),
 		_build_procedural(
-			"epic_rainbow_prism_250x250",
-			"Rainbow Prism",
+			"epic_kaleidoscope_250x250",
+			"Kaleidoscope Tiles",
 			"Epic",
 			"Epic",
 			250, 250,
-			_rainbow_32(),
-			Callable(PatternLibrary, "_fn_rainbow_prism")
+			_contrast_32(0.86),
+			Callable(PatternLibrary, "_fn_kaleidoscope")
 		),
 	]
