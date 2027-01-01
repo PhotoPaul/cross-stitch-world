@@ -1,7 +1,7 @@
 class_name AutoUpdater
 extends Node
 
-const CURRENT_VERSION := "1.6.0"
+const CURRENT_VERSION := "1.6.1"
 const LATEST_API_URL := "https://api.github.com/repos/PhotoPaul/cross-stitch-world/releases/latest"
 const UPDATE_APK_PATH := "user://updates/update.apk"
 

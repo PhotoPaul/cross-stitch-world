@@ -10,7 +10,6 @@ const CATEGORIES := [
 	"Portrait",
 	"Landscape",
 	"Panorama",
-	"Epic",
 	"Custom",
 ]
 
@@ -49,89 +48,122 @@ const DMC_PALETTE := [
 	{"code": "414", "name": "Dark Gray", "hex": "#8C8C8C"},
 ]
 
+static var _cached_defaults: Array = []
+
 static func get_all_patterns() -> Array:
-	var list: Array = _built_in_patterns()
+	if _cached_defaults.is_empty():
+		_cached_defaults = _built_in_patterns()
+	var list: Array = _cached_defaults.duplicate()
 	var custom := SaveManager.load_custom_patterns()
 	for p in custom:
 		list.append(p)
 	return list
 
-static func _make_palette(entries: Array) -> Array:
-	var pal: Array = []
-	for i in range(entries.size()):
-		var e: Dictionary = entries[i]
-		pal.append({
-			"id": i + 1,
-			"symbol": SYMBOLS.substr(i % SYMBOLS.length(), 1),
-			"hex": e["hex"],
-			"name": e.get("name", "Color " + str(i + 1)),
-			"code": e.get("code", str(100 + i)),
+static func _color_dist_sq(a: Color, b: Color) -> float:
+	var dr := a.r - b.r
+	var dg := a.g - b.g
+	var db := a.b - b.b
+	return dr * dr * 0.299 + dg * dg * 0.587 + db * db * 0.114
+
+# Load an artwork JPG from res://assets/patterns/, resize to (w, h),
+# quantize cleanly to 32 distinct high-contrast colors with zero dithering,
+# and assign symbols A-Z then 0-9 in reading order (top-left is always A).
+static func _load_image_pattern(id: String, title: String, category: String, difficulty: String, path: String, w: int, h: int, max_colors: int = 32) -> Dictionary:
+	var tex: Texture2D = load(path)
+	var img: Image = null
+	if tex != null:
+		img = tex.get_image()
+	if img == null or img.is_empty():
+		return {}
+	if img.is_compressed():
+		img.decompress()
+	img.convert(Image.FORMAT_RGB8)
+	img.resize(w, h, Image.INTERPOLATE_BILINEAR)
+
+	# 1) Greedy max-contrast palette extraction using perceptual color distance
+	var buckets: Dictionary = {}
+	for y in range(h):
+		for x in range(w):
+			var c := img.get_pixel(x, y)
+			# Coarse 5-bit per channel quantization to group pixels
+			var key := (int(c.r * 31.0) << 10) | (int(c.g * 31.0) << 5) | int(c.b * 31.0)
+			if not buckets.has(key):
+				buckets[key] = {"count": 1, "r": c.r, "g": c.g, "b": c.b}
+			else:
+				var b: Dictionary = buckets[key]
+				b["count"] = int(b["count"]) + 1
+				b["r"] = float(b["r"]) + c.r
+				b["g"] = float(b["g"]) + c.g
+				b["b"] = float(b["b"]) + c.b
+
+	var ranked: Array = []
+	for b in buckets.values():
+		var cnt := float(b["count"])
+		ranked.append({
+			"count": int(b["count"]),
+			"col": Color(float(b["r"]) / cnt, float(b["g"]) / cnt, float(b["b"]) / cnt),
 		})
-	return pal
+	ranked.sort_custom(func(a, b): return int(a["count"]) > int(b["count"]))
 
-# 32 deliberately high-contrast colors using golden-angle hue separation
-# and alternating bright / vivid / deep / neutral bands so neighbors never blend together.
-static func _contrast_32(seed_hue: float = 0.0) -> Array:
-	var out: Array = []
-	var golden := 0.38196601125
-	for i in range(32):
-		if i == 0:
-			out.append({"hex": "#111318", "name": "Obsidian", "code": "HC1"})
-		elif i == 1:
-			out.append({"hex": "#FFFFFF", "name": "Pure White", "code": "HC2"})
-		else:
-			var h := fmod(seed_hue + float(i) * golden, 1.0)
-			var mode := i % 3
-			var s := 0.96 if mode == 0 else (0.88 if mode == 1 else 0.95)
-			var v := 0.98 if mode == 0 else (0.62 if mode == 1 else 0.85)
-			var c := Color.from_hsv(h, s, v)
-			out.append({"hex": "#" + c.to_html(false), "name": "Tone " + str(i + 1), "code": "HC" + str(i + 1)})
-	return out
+	# Pick up to max_colors that are visually distinct from already-picked colors
+	var picked: Array = []
+	var min_dist_sq := 0.012
+	for item in ranked:
+		if picked.size() >= max_colors:
+			break
+		var cand: Color = item["col"]
+		var too_close := false
+		for p in picked:
+			if _color_dist_sq(cand, p) < min_dist_sq:
+				too_close = true
+				break
+		if not too_close:
+			picked.append(cand)
+	# Backfill if fewer than max_colors passed the strict distance threshold
+	if picked.size() < max_colors:
+		for item in ranked:
+			if picked.size() >= max_colors:
+				break
+			var cand: Color = item["col"]
+			if not picked.has(cand):
+				picked.append(cand)
 
-const BAYER_4X4 := [
-	 0,  8,  2, 10,
-	12,  4, 14,  6,
-	 3, 11,  1,  9,
-	15,  7, 13,  5,
-]
+	# 2) Map every pixel to nearest picked color (no dithering)
+	var raw_grid: Array = []
+	raw_grid.resize(w * h)
+	for y in range(h):
+		for x in range(w):
+			var c := img.get_pixel(x, y)
+			var best_i := 0
+			var best_d := 999.0
+			for i in range(picked.size()):
+				var d := _color_dist_sq(c, picked[i])
+				if d < best_d:
+					best_d = d
+					best_i = i
+			raw_grid[y * w + x] = best_i
 
-static func _build_procedural(id: String, title: String, category: String, difficulty: String, w: int, h: int, entries: Array, fn: Callable) -> Dictionary:
-	var pal := _make_palette(entries)
+	# 3) Re-index in reading order so top-left is always A (then B, C, ... Z, 0-9)
+	var old_to_new: Dictionary = {}
+	var palette: Array = []
 	var grid: Array = []
 	grid.resize(w * h)
-	var psize := pal.size()
-	for y in range(h):
-		var v := float(y) / float(maxi(1, h - 1))
-		var by := (y & 3) * 4
-		for x in range(w):
-			var u := float(x) / float(maxi(1, w - 1))
-			var cid := clampi(int(fn.call(u, v)), 1, psize)
-			# Subtle 4x4 Bayer ordered dither on non-outline cells (~12.5% speckles)
-			if cid > 2:
-				var threshold := int(BAYER_4X4[by + (x & 3)])
-				if threshold >= 14:
-					cid = ((cid - 3 + 7) % (psize - 2)) + 3
-			grid[y * w + x] = cid
-	# Re-assign symbols in reading order (top-left square is always A, then next new color is B, C, ... Z, 0-9)
-	var old_to_new: Dictionary = {}
-	var new_pal: Array = []
 	var next_id := 1
-	for i in range(grid.size()):
-		var oid := int(grid[i])
-		if oid <= 0:
-			continue
+	for i in range(raw_grid.size()):
+		var oid := int(raw_grid[i])
 		if not old_to_new.has(oid):
 			old_to_new[oid] = next_id
-			var orig: Dictionary = pal[oid - 1]
-			new_pal.append({
+			var c: Color = picked[oid]
+			palette.append({
 				"id": next_id,
 				"symbol": SYMBOLS.substr((next_id - 1) % SYMBOLS.length(), 1),
-				"hex": orig["hex"],
-				"name": orig.get("name", "Color " + str(next_id)),
-				"code": orig.get("code", str(100 + next_id)),
+				"hex": "#" + c.to_html(false),
+				"name": "Color " + str(next_id),
+				"code": "ART" + str(next_id),
 			})
 			next_id += 1
 		grid[i] = int(old_to_new[oid])
+
 	return {
 		"id": id,
 		"title": title,
@@ -139,135 +171,21 @@ static func _build_procedural(id: String, title: String, category: String, diffi
 		"difficulty": difficulty,
 		"width": w,
 		"height": h,
-		"palette": new_pal,
+		"palette": palette,
 		"grid": grid,
 		"total_stitches": w * h,
 		"is_custom": false,
 	}
 
-static func _fn_pop_burst(u: float, v: float) -> int:
-	var dx := u - 0.5
-	var dy := v - 0.5
-	var r := sqrt(dx * dx + dy * dy)
-	var a := (atan2(dy, dx) + PI) / TAU
-	var ring := int(floor(r * 7.0))
-	var wedge := int(floor(a * 12.0))
-	if r < 0.08:
-		return 2
-	return ((ring * 7 + wedge * 5) % 30) + 3
-
-static func _fn_harlequin(u: float, v: float) -> int:
-	var d1 := int(floor((u + v) * 8.0))
-	var d2 := int(floor((u - v + 1.0) * 8.0))
-	var f1 := fmod((u + v) * 8.0, 1.0)
-	var f2 := fmod((u - v + 1.0) * 8.0, 1.0)
-	if f1 < 0.07 or f2 < 0.07:
-		return 1 # crisp dark seam
-	return ((d1 * 11 + d2 * 7) % 31) + 2
-
-static func _fn_stained_glass(u: float, v: float) -> int:
-	var gx := u * 6.0
-	var gy := v * 8.0
-	var ix := int(floor(gx))
-	var iy := int(floor(gy))
-	var fx := gx - float(ix)
-	var fy := gy - float(iy)
-	if fx < 0.06 or fy < 0.06 or absf(fx - fy) < 0.05:
-		return 1 # bold black lead line
-	var tri := 1 if fx > fy else 0
-	return ((ix * 13 + iy * 7 + tri * 17) % 31) + 2
-
-static func _fn_neon_arcade(u: float, v: float) -> int:
-	if v > 0.42:
-		var bx := int(floor(u * 10.0))
-		var h_cut := 0.42 + fmod(float(bx * 37) * 0.017, 0.28)
-		if v > h_cut:
-			var wx := fmod(u * 40.0, 1.0)
-			var wy := fmod(v * 30.0, 1.0)
-			if wx > 0.25 and wx < 0.75 and wy > 0.25 and wy < 0.75:
-				return ((bx * 9 + int(floor(v * 15.0)) * 5) % 30) + 3
-			return 1 if bx % 2 == 0 else 2
-	var band := int(floor(v * 10.0))
-	var col := int(floor(u * 16.0))
-	return ((band * 11 + col * 3) % 30) + 3
-
-static func _fn_festival(u: float, v: float) -> int:
-	var row := int(floor(v * 5.0))
-	var fy := fmod(v * 5.0, 1.0)
-	var fx := fmod(u * 12.0 + float(row) * 0.5, 1.0)
-	var flag_id := int(floor(u * 12.0 + float(row) * 0.5))
-	if fy < 0.08:
-		return 1
-	if absf(fx - 0.5) * 2.0 < (1.0 - fy):
-		return ((row * 13 + flag_id * 7) % 30) + 3
-	return 2
-
-static func _fn_kaleidoscope(u: float, v: float) -> int:
-	var ax := absf(u - 0.5) * 2.0
-	var ay := absf(v - 0.5) * 2.0
-	var tx := int(floor(ax * 8.0))
-	var ty := int(floor(ay * 8.0))
-	var fx := fmod(ax * 8.0, 1.0)
-	var fy := fmod(ay * 8.0, 1.0)
-	if fx < 0.06 or fy < 0.06:
-		return 1
-	var ring := int(floor(sqrt(ax * ax + ay * ay) * 6.0))
-	return ((tx * 9 + ty * 13 + ring * 5) % 31) + 2
-
 static func _built_in_patterns() -> Array:
-	return [
-		_build_procedural(
-			"mini_pop_burst_40",
-			"Pop-Art Burst",
-			"Mini / Icon",
-			"Mini",
-			40, 40,
-			_contrast_32(0.02),
-			Callable(PatternLibrary, "_fn_pop_burst")
-		),
-		_build_procedural(
-			"mini_harlequin_50x65",
-			"Harlequin Quilt",
-			"Mini / Icon",
-			"Mini",
-			50, 65,
-			_contrast_32(0.18),
-			Callable(PatternLibrary, "_fn_harlequin")
-		),
-		_build_procedural(
-			"portrait_stained_120x160",
-			"Stained Glass",
-			"Portrait",
-			"Portrait",
-			120, 160,
-			_contrast_32(0.35),
-			Callable(PatternLibrary, "_fn_stained_glass")
-		),
-		_build_procedural(
-			"landscape_arcade_160x120",
-			"Neon Arcade",
-			"Landscape",
-			"Landscape",
-			160, 120,
-			_contrast_32(0.54),
-			Callable(PatternLibrary, "_fn_neon_arcade")
-		),
-		_build_procedural(
-			"panorama_festival_250x125",
-			"Festival Bunting",
-			"Panorama",
-			"Panorama",
-			250, 125,
-			_contrast_32(0.71),
-			Callable(PatternLibrary, "_fn_festival")
-		),
-		_build_procedural(
-			"epic_kaleidoscope_250x250",
-			"Kaleidoscope Tiles",
-			"Epic",
-			"Epic",
-			250, 250,
-			_contrast_32(0.86),
-			Callable(PatternLibrary, "_fn_kaleidoscope")
-		),
-	]
+	var list: Array = []
+	for item in [
+		["art_greenhouse_40", "Whimsical Greenhouse", "Mini / Icon", "Mini", "res://assets/patterns/greenhouse.jpg", 40, 40],
+		["art_village_120x160", "Folk-Art Village", "Portrait", "Portrait", "res://assets/patterns/village.jpg", 120, 160],
+		["art_coral_reef_160x120", "Vibrant Coral Reef", "Landscape", "Landscape", "res://assets/patterns/coral_reef.jpg", 160, 120],
+		["art_sky_market_240x135", "Cloud-Island Market", "Panorama", "Panorama", "res://assets/patterns/sky_market.jpg", 240, 135],
+	]:
+		var p := _load_image_pattern(item[0], item[1], item[2], item[3], item[4], int(item[5]), int(item[6]), 32)
+		if not p.is_empty():
+			list.append(p)
+	return list
