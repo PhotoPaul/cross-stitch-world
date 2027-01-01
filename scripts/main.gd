@@ -62,6 +62,8 @@ var sfx_error: AudioStreamWAV
 
 func _ready() -> void:
 	SaveManager.load_settings()
+	if ResourceLoader.exists("res://assets/stitch_thread.jpg"):
+		thread_preview_tex = load("res://assets/stitch_thread.jpg")
 	_init_audio()
 	_apply_base_theme()
 	_build_gallery_view()
@@ -398,6 +400,8 @@ var sidebar_pct_lbl: Label
 var sidebar_sym_lbl: Label
 var sidebar_count_lbl: Label
 var sidebar_swatch_panel: PanelContainer
+var sidebar_swatch_tex: TextureRect
+var thread_preview_tex: Texture2D
 var zoom_preset_btns: Dictionary = {}
 var palette_drawer: Control
 var palette_grid: GridContainer
@@ -556,9 +560,19 @@ func _build_stitch_view() -> void:
 
 	sidebar_swatch_panel = PanelContainer.new()
 	sidebar_swatch_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sidebar_swatch_panel.clip_contents = true
 	sidebar_swatch_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(Color("#2F6E6E"), 4))
 	sw_row.add_child(sidebar_swatch_panel)
+
+	if thread_preview_tex != null:
+		sidebar_swatch_tex = TextureRect.new()
+		sidebar_swatch_tex.texture = thread_preview_tex
+		sidebar_swatch_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sidebar_swatch_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		sidebar_swatch_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		sidebar_swatch_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		sidebar_swatch_panel.add_child(sidebar_swatch_tex)
 
 	sidebar_count_lbl = Label.new()
 	sidebar_count_lbl.text = "0"
@@ -608,18 +622,25 @@ func _build_stitch_view() -> void:
 
 	var d_pad := MarginContainer.new()
 	d_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	d_pad.add_theme_constant_override("margin_left", 8)
-	d_pad.add_theme_constant_override("margin_right", 8)
-	d_pad.add_theme_constant_override("margin_top", 8)
-	d_pad.add_theme_constant_override("margin_bottom", 8)
+	d_pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	d_pad.add_theme_constant_override("margin_left", 10)
+	d_pad.add_theme_constant_override("margin_right", 10)
+	d_pad.add_theme_constant_override("margin_top", 12)
+	d_pad.add_theme_constant_override("margin_bottom", 12)
 	d_scroll.add_child(d_pad)
 
+	var d_vbox := VBoxContainer.new()
+	d_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	d_vbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	d_pad.add_child(d_vbox)
+
 	palette_grid = GridContainer.new()
-	palette_grid.columns = 3
+	palette_grid.columns = 2
 	palette_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	palette_grid.add_theme_constant_override("h_separation", 6)
-	palette_grid.add_theme_constant_override("v_separation", 6)
-	d_pad.add_child(palette_grid)
+	palette_grid.add_theme_constant_override("h_separation", 10)
+	palette_grid.add_theme_constant_override("v_separation", 10)
+	d_vbox.add_child(palette_grid)
 	palette_bar = HBoxContainer.new() # unused compatibility stub
 
 func _update_zoom_preset_buttons(active_preset: String) -> void:
@@ -656,19 +677,34 @@ func _build_palette_bar(pal: Array) -> void:
 
 	for entry in pal:
 		var cid := int(entry["id"])
-		var col := Color(String(entry["hex"]))
+		var raw_col := Color(String(entry["hex"]))
+		var col := Color.from_hsv(raw_col.h, minf(1.0, raw_col.s * 1.18), minf(1.0, raw_col.v * 1.14), 1.0)
 		var sym := String(entry["symbol"])
-		var text_col := Color("#111111") if col.get_luminance() > 0.55 else Color("#FFFFFF")
+		var text_col := Color("#FFFFFF")
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(88, 88)
+		btn.custom_minimum_size = Vector2(130, 130)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.clip_contents = true
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = sym + "\n0"
-		btn.add_theme_font_size_override("font_size", 22)
+		btn.add_theme_font_size_override("font_size", 32)
 		btn.add_theme_color_override("font_color", text_col)
 		btn.add_theme_color_override("font_hover_color", text_col)
 		btn.add_theme_color_override("font_pressed_color", text_col)
+		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+		btn.add_theme_constant_override("outline_size", 5)
+
+		if thread_preview_tex != null:
+			var tr := TextureRect.new()
+			tr.texture = thread_preview_tex
+			tr.modulate = col
+			tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+			tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			tr.show_behind_parent = true
+			btn.add_child(tr)
 		btn.button_down.connect(func():
 			picker_holding_cid = cid
 			picker_hold_time = 0.0
@@ -701,6 +737,8 @@ func _refresh_sidebar_swatch(cid: int) -> void:
 		sidebar_sym_lbl.text = String(info["sym"])
 	if sidebar_swatch_panel:
 		sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(info["col"], 4))
+	if sidebar_swatch_tex:
+		sidebar_swatch_tex.modulate = info["col"]
 	if sidebar_count_lbl:
 		var lines := btn.text.split("\n")
 		if lines.size() >= 2:
@@ -762,6 +800,8 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 			sidebar_count_lbl.text = "✓" if sel_rem == 0 else str(sel_rem)
 		if sidebar_swatch_panel:
 			sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(sel_info["col"], 4))
+		if sidebar_swatch_tex:
+			sidebar_swatch_tex.modulate = sel_info["col"]
 	_update_palette_selection()
 
 func _on_color_auto_picked(_cid: int) -> void:
