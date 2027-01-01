@@ -651,9 +651,15 @@ func _draw() -> void:
 	var auto_hl := bool(SaveManager.settings.get("auto_highlight", true))
 	var show_grid := bool(SaveManager.settings.get("show_grid", true)) and not preview_mode
 
-	# Draw cells
-	for y in range(grid_h):
-		for x in range(grid_w):
+	# Viewport culling: only draw cells actually visible on screen (huge FPS boost on large patterns!)
+	var x_start := maxi(0, int(floor(-origin.x / cs)) - 1)
+	var x_end := mini(grid_w - 1, int(floor((size.x - origin.x) / cs)) + 1)
+	var y_start := maxi(0, int(floor(-origin.y / cs)) - 1)
+	var y_end := mini(grid_h - 1, int(floor((size.y - origin.y) / cs)) + 1)
+
+	# Draw visible cells
+	for y in range(y_start, y_end + 1):
+		for x in range(x_start, x_end + 1):
 			var idx := y * grid_w + x
 			var rect := Rect2(origin + Vector2(x * cs, y * cs), Vector2(cs, cs))
 			var tid := int(target_grid[idx])
@@ -701,23 +707,27 @@ func _draw() -> void:
 		var erect := Rect2(origin + Vector2(error_cell.x * cs, error_cell.y * cs), Vector2(cs, cs))
 		draw_rect(erect, Color(0.9, 0.15, 0.2, error_timer * 0.9), false, 4.0)
 
-	# Grid lines
+	# Grid lines (culled to visible range)
 	if show_grid:
-		for x in range(grid_w + 1):
+		var gy0 := maxf(origin.y, 0.0)
+		var gy1 := minf(origin.y + total_size.y, size.y)
+		var gx0 := maxf(origin.x, 0.0)
+		var gx1 := minf(origin.x + total_size.x, size.x)
+		for x in range(x_start, mini(grid_w, x_end + 1) + 1):
 			var px := origin.x + x * cs
 			var is_10 := (x % 10 == 0)
 			draw_line(
-				Vector2(px, origin.y),
-				Vector2(px, origin.y + total_size.y),
+				Vector2(px, gy0),
+				Vector2(px, gy1),
 				grid10_col if is_10 else grid_col,
 				2.0 if is_10 else 1.0
 			)
-		for y in range(grid_h + 1):
+		for y in range(y_start, mini(grid_h, y_end + 1) + 1):
 			var py := origin.y + y * cs
 			var is_10 := (y % 10 == 0)
 			draw_line(
-				Vector2(origin.x, py),
-				Vector2(origin.x + total_size.x, py),
+				Vector2(gx0, py),
+				Vector2(gx1, py),
 				grid10_col if is_10 else grid_col,
 				2.0 if is_10 else 1.0
 			)
