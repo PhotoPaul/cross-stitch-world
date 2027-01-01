@@ -222,7 +222,13 @@ func fit_to_view() -> void:
 	var cw := avail_w / float(grid_w)
 	var ch := avail_h / float(grid_h)
 	base_cell_size = clampf(minf(cw, ch), 20.0, 96.0)
-	zoom = 1.0
+	# For large artworks, don't allow zooming out past 25x15 visible squares
+	if grid_w > 25 or grid_h > 15:
+		var min_cs := maxf(size.x / 25.0, size.y / 15.0)
+		min_zoom = maxf(0.5, min_cs / base_cell_size)
+	else:
+		min_zoom = 0.5
+	zoom = maxf(1.0, min_zoom)
 	pan_offset = Vector2.ZERO
 	queue_redraw()
 
@@ -596,9 +602,19 @@ func _draw() -> void:
 				# Stitched full-coverage 2.5D cross-stitch!
 				var col := Color(String(palette_map[sid]["hex"]))
 				_draw_cross_stitch(rect, col)
-				# Subtle mistake marker if wrong color was stitched
+				# Bold mistake marker if wrong color was stitched
 				if not preview_mode and sid != tid:
-					draw_rect(rect.grow(-1.5), Color(0.95, 0.18, 0.18, 0.85), false, maxf(2.0, cs * 0.08))
+					var m_bw := maxf(3.0, cs * 0.11)
+					draw_rect(rect.grow(-m_bw * 0.4), Color(1.0, 0.12, 0.12, 0.96), false, m_bw)
+					var m_pad := cs * 0.22
+					var mp1 := rect.position + Vector2(m_pad, m_pad)
+					var mp2 := rect.end - Vector2(m_pad, m_pad)
+					var mp3 := Vector2(rect.end.x - m_pad, rect.position.y + m_pad)
+					var mp4 := Vector2(rect.position.x + m_pad, rect.end.y - m_pad)
+					draw_line(mp1, mp2, Color(0, 0, 0, 0.75), maxf(3.5, cs * 0.13), true)
+					draw_line(mp3, mp4, Color(0, 0, 0, 0.75), maxf(3.5, cs * 0.13), true)
+					draw_line(mp1, mp2, Color(1.0, 0.25, 0.25, 1.0), maxf(2.0, cs * 0.08), true)
+					draw_line(mp3, mp4, Color(1.0, 0.25, 0.25, 1.0), maxf(2.0, cs * 0.08), true)
 			elif tid > 0 and not preview_mode and palette_map.has(tid):
 				var info: Dictionary = palette_map[tid]
 				var is_sel := (tid == selected_color_id)

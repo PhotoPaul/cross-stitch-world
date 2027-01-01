@@ -337,6 +337,8 @@ var sidebar_count_lbl: Label
 var sidebar_swatch_panel: PanelContainer
 var zoom_preset_btns: Dictionary = {}
 var palette_drawer: Control
+var palette_grid: GridContainer
+var thumb_mystery_cover: ColorRect
 var session_seconds: float = 0.0
 var is_stitch_timer_active: bool = false
 
@@ -415,7 +417,7 @@ func _build_stitch_view() -> void:
 	sidebar_timer_lbl.add_theme_color_override("font_color", Color.WHITE)
 	col.add_child(sidebar_timer_lbl)
 
-	# Mini thumbnail preview with white border & centered % overlay
+	# Mini thumbnail preview (hidden by default — hold eye button to peek!)
 	var thumb_frame := PanelContainer.new()
 	thumb_frame.custom_minimum_size = Vector2(0, 175)
 	thumb_frame.add_theme_stylebox_override("panel", _make_stylebox(Color("#1A2B42"), 6, Color.WHITE, 4))
@@ -425,14 +427,43 @@ func _build_stitch_view() -> void:
 	sidebar_thumb.set_anchors_preset(Control.PRESET_FULL_RECT)
 	thumb_frame.add_child(sidebar_thumb)
 
+	thumb_mystery_cover = ColorRect.new()
+	thumb_mystery_cover.color = Color("#1F334D")
+	thumb_mystery_cover.set_anchors_preset(Control.PRESET_FULL_RECT)
+	thumb_frame.add_child(thumb_mystery_cover)
+
+	var eye_hold_btn := Button.new()
+	eye_hold_btn.text = "👁"
+	eye_hold_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	eye_hold_btn.focus_mode = Control.FOCUS_NONE
+	eye_hold_btn.add_theme_font_size_override("font_size", 46)
+	eye_hold_btn.add_theme_color_override("font_color", Color.WHITE)
+	eye_hold_btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+	eye_hold_btn.add_theme_stylebox_override("hover", StyleBoxEmpty.new())
+	eye_hold_btn.add_theme_stylebox_override("pressed", StyleBoxEmpty.new())
+	eye_hold_btn.button_down.connect(func():
+		thumb_mystery_cover.visible = false
+		eye_hold_btn.modulate.a = 0.0
+	)
+	eye_hold_btn.button_up.connect(func():
+		thumb_mystery_cover.visible = true
+		eye_hold_btn.modulate.a = 1.0
+	)
+	eye_hold_btn.mouse_exited.connect(func():
+		thumb_mystery_cover.visible = true
+		eye_hold_btn.modulate.a = 1.0
+	)
+	thumb_frame.add_child(eye_hold_btn)
+
 	sidebar_pct_lbl = Label.new()
 	sidebar_pct_lbl.text = "0%"
 	sidebar_pct_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sidebar_pct_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	sidebar_pct_lbl.add_theme_font_size_override("font_size", 38)
+	sidebar_pct_lbl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	sidebar_pct_lbl.add_theme_font_size_override("font_size", 28)
 	sidebar_pct_lbl.add_theme_color_override("font_color", Color.WHITE)
 	sidebar_pct_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	sidebar_pct_lbl.add_theme_constant_override("outline_size", 6)
+	sidebar_pct_lbl.add_theme_constant_override("outline_size", 5)
+	sidebar_pct_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	thumb_frame.add_child(sidebar_pct_lbl)
 
 	# Hidden compatibility stubs for existing refs
@@ -551,55 +582,35 @@ func _build_stitch_view() -> void:
 		zoom_preset_btns[zp] = zb
 	_update_zoom_preset_buttons("0x")
 
-	# Slide-up / overlay Palette Drawer (toggled by tapping the swatch box)
-	palette_drawer = ColorRect.new()
-	palette_drawer.color = Color(0, 0, 0, 0.45)
-	palette_drawer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Right-docked 4-column Color Picker Drawer (instant select & close!)
+	palette_drawer = PanelContainer.new()
+	palette_drawer.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	palette_drawer.offset_left = -520
+	palette_drawer.offset_right = 0
+	palette_drawer.add_theme_stylebox_override("panel", _make_stylebox(Color("#1E3350"), 0, Color("#FFFFFF"), 3))
 	palette_drawer.visible = false
 	add_child(palette_drawer)
 
-	var d_center := CenterContainer.new()
-	d_center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	palette_drawer.add_child(d_center)
-
-	var d_panel := PanelContainer.new()
-	d_panel.custom_minimum_size = Vector2(960, 0)
-	d_panel.add_theme_stylebox_override("panel", _make_stylebox(Color("#2F4C73"), 20, Color.WHITE, 4))
-	d_center.add_child(d_panel)
+	var d_scroll := ScrollContainer.new()
+	d_scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	d_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	palette_drawer.add_child(d_scroll)
 
 	var d_pad := MarginContainer.new()
-	d_pad.add_theme_constant_override("margin_left", 24)
-	d_pad.add_theme_constant_override("margin_right", 24)
-	d_pad.add_theme_constant_override("margin_top", 20)
-	d_pad.add_theme_constant_override("margin_bottom", 20)
-	d_panel.add_child(d_pad)
+	d_pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	d_pad.add_theme_constant_override("margin_left", 10)
+	d_pad.add_theme_constant_override("margin_right", 10)
+	d_pad.add_theme_constant_override("margin_top", 10)
+	d_pad.add_theme_constant_override("margin_bottom", 10)
+	d_scroll.add_child(d_pad)
 
-	var d_vbox := VBoxContainer.new()
-	d_vbox.add_theme_constant_override("separation", 16)
-	d_pad.add_child(d_vbox)
-
-	var d_hdr := HBoxContainer.new()
-	d_vbox.add_child(d_hdr)
-	var d_title := Label.new()
-	d_title.text = "Select Thread Color"
-	d_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	d_title.add_theme_font_size_override("font_size", 32)
-	d_title.add_theme_color_override("font_color", Color.WHITE)
-	d_hdr.add_child(d_title)
-
-	var d_close := _make_button("Done", Color("#8BC53F"), Color.WHITE, 26, 10)
-	d_close.custom_minimum_size = Vector2(120, 56)
-	d_close.pressed.connect(func(): palette_drawer.visible = false)
-	d_hdr.add_child(d_close)
-
-	var pal_scroll := ScrollContainer.new()
-	pal_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	pal_scroll.custom_minimum_size = Vector2(0, 132)
-	d_vbox.add_child(pal_scroll)
-
-	palette_bar = HBoxContainer.new()
-	palette_bar.add_theme_constant_override("separation", 14)
-	pal_scroll.add_child(palette_bar)
+	palette_grid = GridContainer.new()
+	palette_grid.columns = 4
+	palette_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	palette_grid.add_theme_constant_override("h_separation", 8)
+	palette_grid.add_theme_constant_override("v_separation", 8)
+	d_pad.add_child(palette_grid)
+	palette_bar = HBoxContainer.new() # unused compatibility stub
 
 func _update_zoom_preset_buttons(active_preset: String) -> void:
 	for zp in zoom_preset_btns.keys():
@@ -625,7 +636,7 @@ func _open_pattern(p: Dictionary) -> void:
 	_show_view("stitch")
 
 func _build_palette_bar(pal: Array) -> void:
-	for c in palette_bar.get_children():
+	for c in palette_grid.get_children():
 		c.queue_free()
 	palette_buttons.clear()
 
@@ -636,7 +647,8 @@ func _build_palette_bar(pal: Array) -> void:
 		var text_col := Color("#111111") if col.get_luminance() > 0.55 else Color("#FFFFFF")
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(104, 104)
+		btn.custom_minimum_size = Vector2(114, 114)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = sym + "\n0"
 		btn.add_theme_font_size_override("font_size", 26)
@@ -646,11 +658,13 @@ func _build_palette_bar(pal: Array) -> void:
 		btn.pressed.connect(func():
 			canvas.selected_color_id = cid
 			canvas.tool_mode = "stitch"
+			if palette_drawer:
+				palette_drawer.visible = false
 			_update_tool_buttons()
 			_update_palette_selection()
 			canvas.queue_redraw()
 		)
-		palette_bar.add_child(btn)
+		palette_grid.add_child(btn)
 		palette_buttons[cid] = {"btn": btn, "col": col, "sym": sym, "text_col": text_col}
 	_update_palette_selection()
 
