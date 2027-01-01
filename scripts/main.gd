@@ -964,17 +964,43 @@ func _build_file_dialog() -> void:
 	file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	file_dialog.use_native_dialog = true
-	file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Images"])
+	file_dialog.filters = PackedStringArray(["*.png, *.jpg, *.jpeg, *.webp ; Image Files"])
+	var pics_dir := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	if not pics_dir.is_empty():
+		file_dialog.current_dir = pics_dir
 	file_dialog.file_selected.connect(_on_photo_selected)
 	add_child(file_dialog)
 
 func _open_photo_picker() -> void:
 	if file_dialog:
-		file_dialog.popup_centered_ratio(0.9)
+		if OS.has_feature("android"):
+			OS.request_permissions()
+		file_dialog.popup_centered_ratio(0.92)
+
+func _load_image_safe(path: String) -> Image:
+	var img := Image.new()
+	var err := img.load(path)
+	if err == OK and not img.is_empty():
+		return img
+	# Fallback: read raw bytes via FileAccess (works better with some Android URIs/paths)
+	var bytes := FileAccess.get_file_as_bytes(path)
+	if bytes.size() > 16:
+		if img.load_jpg_from_buffer(bytes) == OK and not img.is_empty():
+			return img
+		if img.load_png_from_buffer(bytes) == OK and not img.is_empty():
+			return img
+		if img.load_webp_from_buffer(bytes) == OK and not img.is_empty():
+			return img
+	return null
 
 func _on_photo_selected(path: String) -> void:
-	var img := Image.load_from_file(path)
+	var img := _load_image_safe(path)
 	if img == null or img.is_empty():
+		var dlg := AcceptDialog.new()
+		dlg.title = "Could Not Load Photo"
+		dlg.dialog_text = "Failed to load image from:\n" + path
+		add_child(dlg)
+		dlg.popup_centered()
 		return
 	crop_name_edit.text = path.get_file().get_basename()
 	_show_view("crop")
