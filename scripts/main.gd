@@ -644,6 +644,10 @@ func _open_pattern(p: Dictionary) -> void:
 	_set_tool_mode("stitch")
 	_update_zoom_preset_buttons("0x")
 	_show_view("stitch")
+	var total_st := int(p.get("total_stitches", 0))
+	var done_st := int(save.get("stitched_count", 0))
+	if total_st > 0 and done_st >= total_st:
+		canvas.call_deferred("start_completion_replay")
 
 func _build_palette_bar(pal: Array) -> void:
 	for c in palette_grid.get_children():

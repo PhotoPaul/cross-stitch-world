@@ -232,12 +232,13 @@ func fit_to_view(ignore_min_zoom_limit: bool = false) -> void:
 	var avail_h := maxf(100.0, size.y - margin * 2.0)
 	var cw := avail_w / float(grid_w)
 	var ch := avail_h / float(grid_h)
-	base_cell_size = clampf(minf(cw, ch), 20.0, 96.0)
 	if ignore_min_zoom_limit:
-		min_zoom = 0.5
-		max_zoom = 1.0
+		base_cell_size = maxf(1.0, minf(cw, ch))
+		min_zoom = 1.0
+		max_zoom = maxf(4.0, 48.0 / base_cell_size)
 		zoom = 1.0
 	else:
+		base_cell_size = clampf(minf(cw, ch), 1.0, 96.0)
 		# Lock zoom to show 25x15 squares (no zooming in or out during stitching)
 		var locked_cs := maxf(size.x / 25.0, size.y / 15.0)
 		var locked_z := locked_cs / base_cell_size
