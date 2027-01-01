@@ -450,10 +450,6 @@ func _build_stitch_view() -> void:
 		thumb_mystery_cover.visible = true
 		eye_hold_btn.modulate.a = 1.0
 	)
-	eye_hold_btn.mouse_exited.connect(func():
-		thumb_mystery_cover.visible = true
-		eye_hold_btn.modulate.a = 1.0
-	)
 	thumb_frame.add_child(eye_hold_btn)
 
 	sidebar_pct_lbl = Label.new()
