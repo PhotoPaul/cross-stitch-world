@@ -52,12 +52,62 @@ var error_cell: Vector2i = Vector2i(-1, -1)
 var error_timer: float = 0.0
 
 var font: Font
+var stitch_texture: ImageTexture
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
 	font = ThemeDB.fallback_font
+	stitch_texture = _generate_thread_texture(128)
 	resized.connect(_on_resized)
+
+func _generate_thread_texture(sz: int) -> ImageTexture:
+	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var inv := 1.0 / float(sz - 1)
+	for y in range(sz):
+		var v := float(y) * inv - 0.5 # -0.5 .. 0.5
+		for x in range(sz):
+			var u := float(x) * inv - 0.5 # -0.5 .. 0.5
+
+			# Distance to main diagonals: top stitch (/) and bottom stitch (\)
+			var d_slash := absf(u + v) * 0.70710678
+			var d_back := absf(u - v) * 0.70710678
+
+			# Position along each diagonal for twisted fiber strand ridges
+			var p_slash := (u - v) * 0.70710678
+			var p_back := (u + v) * 0.70710678
+
+			# Full-coverage plump base weave
+			var edge_ao := 1.0 - smoothstep(0.36, 0.5, maxf(absf(u), absf(v))) * 0.24
+			var base := 0.80 * edge_ao
+
+			# Thread strand twist waves
+			var strand_slash := 0.90 + 0.10 * sin(d_slash * 95.0 + p_slash * 10.0)
+			var strand_back := 0.90 + 0.10 * sin(d_back * 95.0 + p_back * 10.0)
+			var micro := 0.97 + 0.03 * sin(u * 130.0) * cos(v * 130.0)
+
+			var lum := base
+
+			# Bottom diagonal (\)
+			var w_back := 1.0 - smoothstep(0.18, 0.42, d_back)
+			if w_back > 0.0:
+				var pillow_back := 1.0 - pow(clampf(d_back / 0.42, 0.0, 1.0), 2.0) * 0.28
+				var val_back := (0.94 * pillow_back) * strand_back
+				lum = lerpf(lum, val_back, w_back)
+
+			# Top diagonal (/) — slightly brighter with silky sheen & soft shadow over bottom stitch
+			var shadow_slash := (1.0 - smoothstep(0.24, 0.40, d_slash)) * 0.14
+			lum -= shadow_slash * (1.0 - (1.0 - smoothstep(0.14, 0.34, d_slash)))
+			var w_slash := 1.0 - smoothstep(0.20, 0.40, d_slash)
+			if w_slash > 0.0:
+				var pillow_slash := 1.0 - pow(clampf(d_slash / 0.40, 0.0, 1.0), 2.0) * 0.22
+				var sheen := 0.08 * exp(-d_slash * d_slash * 38.0) * (1.0 - absf(p_slash) * 0.7)
+				var val_slash := (1.0 * pillow_slash + sheen) * strand_slash
+				lum = lerpf(lum, val_slash, w_slash)
+
+			lum = clampf(lum * micro, 0.52, 1.0)
+			img.set_pixel(x, y, Color(lum, lum, lum, 1.0))
+	return ImageTexture.create_from_image(img)
 
 func load_pattern(p: Dictionary, saved_stitched: Array = [], saved_order: Array = []) -> void:
 	pattern = p
@@ -537,23 +587,8 @@ func _draw() -> void:
 			)
 
 func _draw_cross_stitch(rect: Rect2, col: Color) -> void:
-	var cs := rect.size.x
-	var m := cs * 0.12
-	var w := maxf(2.0, cs * 0.26)
-	var p1 := rect.position + Vector2(m, m)
-	var p2 := rect.position + Vector2(cs - m, cs - m)
-	var p3 := rect.position + Vector2(cs - m, m)
-	var p4 := rect.position + Vector2(m, cs - m)
-
-	# Slight dark outline/shadow for thread depth
-	var shadow := col.darkened(0.32)
-	var highlight := col.lightened(0.18)
-
-	# Bottom diagonal (\)
-	draw_line(p1 + Vector2(0, cs * 0.04), p2 + Vector2(0, cs * 0.04), shadow, w * 1.05, true)
-	draw_line(p1, p2, col, w, true)
-
-	# Top diagonal (/)
-	draw_line(p3 + Vector2(0, cs * 0.04), p4 + Vector2(0, cs * 0.04), shadow, w * 1.05, true)
-	draw_line(p3, p4, col, w, true)
-	draw_line(p3, p4, Color(highlight.r, highlight.g, highlight.b, 0.35), w * 0.35, true)
+	if stitch_texture != null:
+		# Expand slightly by 0.5px to prevent hairline seams between zoomed cells
+		draw_texture_rect(stitch_texture, rect.grow(0.5), false, col)
+	else:
+		draw_rect(rect, col)
