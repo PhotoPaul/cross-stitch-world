@@ -188,6 +188,11 @@ func _build_gallery_view() -> void:
 	sub_lbl.add_theme_color_override("font_color", UI_MUTED)
 	title_col.add_child(sub_lbl)
 
+	var reset_all_btn := _make_button("Reset All", UI_BG, UI_TEXT, 24, 16)
+	reset_all_btn.custom_minimum_size = Vector2(150, 74)
+	reset_all_btn.pressed.connect(_confirm_reset_all)
+	header_row.add_child(reset_all_btn)
+
 	var photo_btn := _make_button("Photo", UI_BG, UI_TEXT, 26, 16)
 	photo_btn.custom_minimum_size = Vector2(118, 74)
 	photo_btn.pressed.connect(func(): _open_photo_picker())
@@ -293,13 +298,28 @@ func _refresh_patterns() -> void:
 		vbox.add_theme_constant_override("separation", 10)
 		pad.add_child(vbox)
 
-		var thumb := PatternThumb.new()
-		thumb.custom_minimum_size = Vector2(220, 220)
-		thumb.setup(p, stitched_arr)
-		vbox.add_child(thumb)
+		if pct == 100:
+			var thumb := PatternThumb.new()
+			thumb.custom_minimum_size = Vector2(220, 220)
+			thumb.setup(p, stitched_arr)
+			vbox.add_child(thumb)
+		else:
+			# Surprise mystery card — hide picture until 100% completed!
+			var mystery := PanelContainer.new()
+			mystery.custom_minimum_size = Vector2(220, 220)
+			mystery.add_theme_stylebox_override("panel", _make_stylebox(Color("#EAE2D4"), 16, UI_BORDER, 2))
+			vbox.add_child(mystery)
+
+			var m_lbl := Label.new()
+			m_lbl.text = "%d × %d" % [int(p["width"]), int(p["height"])]
+			m_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			m_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			m_lbl.add_theme_font_size_override("font_size", 42)
+			m_lbl.add_theme_color_override("font_color", UI_MUTED)
+			mystery.add_child(m_lbl)
 
 		var t_lbl := Label.new()
-		t_lbl.text = String(p.get("title", "Pattern"))
+		t_lbl.text = String(p.get("title", "Pattern")) if pct == 100 else "%d × %d" % [int(p["width"]), int(p["height"])]
 		t_lbl.add_theme_font_size_override("font_size", 30)
 		t_lbl.add_theme_color_override("font_color", UI_TEXT)
 		t_lbl.clip_text = true
@@ -321,10 +341,40 @@ func _refresh_patterns() -> void:
 		pb.add_theme_stylebox_override("fill", _make_stylebox(UI_ACCENT if pct < 100 else Color("#3E9A5F"), 6))
 		vbox.add_child(pb)
 
+		var btn_row := HBoxContainer.new()
+		btn_row.add_theme_constant_override("separation", 10)
+		vbox.add_child(btn_row)
+
 		var open_btn := _make_button("Completed ✓" if pct == 100 else ("Continue" if done_count > 0 else "Stitch"), UI_ACCENT if pct < 100 else Color("#3E9A5F"), Color.WHITE, 26, 14)
+		open_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		open_btn.custom_minimum_size = Vector2(0, 62)
 		open_btn.pressed.connect(func(): _open_pattern(p))
-		vbox.add_child(open_btn)
+		btn_row.add_child(open_btn)
+
+		if done_count > 0:
+			var rst_btn := _make_button("Reset", UI_BG, UI_TEXT, 22, 14)
+			rst_btn.custom_minimum_size = Vector2(104, 62)
+			rst_btn.pressed.connect(func():
+				SaveManager.delete_progress(pid)
+				_refresh_patterns()
+			)
+			btn_row.add_child(rst_btn)
+
+func _confirm_reset_all() -> void:
+	var dlg := ConfirmationDialog.new()
+	dlg.title = "Reset All Pieces?"
+	dlg.dialog_text = "Are you sure you want to reset progress on ALL pieces?"
+	dlg.ok_button_text = "Reset All"
+	dlg.cancel_button_text = "Cancel"
+	dlg.confirmed.connect(func():
+		for p in PatternLibrary.get_all_patterns():
+			SaveManager.delete_progress(String(p.get("id", "")))
+		_refresh_patterns()
+		dlg.queue_free()
+	)
+	dlg.canceled.connect(func(): dlg.queue_free())
+	add_child(dlg)
+	dlg.popup_centered()
 
 # ---------------------------------------------------------------------------
 # STITCHING VIEW (Landscape Cross-Stitch World layout)
