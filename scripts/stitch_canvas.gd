@@ -41,6 +41,8 @@ var current_stroke: Array = []
 # Pointer / multi-touch state
 var touches: Dictionary = {}
 var is_dragging_stitch: bool = false
+var has_last_stitch_pos: bool = false
+var last_stitch_pos: Vector2 = Vector2.ZERO
 var is_panning: bool = false
 var last_pan_pos: Vector2 = Vector2.ZERO
 var last_pinch_dist: float = 0.0
@@ -207,12 +209,17 @@ func _gui_input(event: InputEvent) -> void:
 					last_pan_pos = mb.position
 				else:
 					is_dragging_stitch = true
+					has_last_stitch_pos = true
+					last_stitch_pos = mb.position
 					current_stroke = []
-					_apply_at(mb.position)
+					if _apply_at_cell(mb.position):
+						_emit_stats()
+						queue_redraw()
 			else:
 				if is_dragging_stitch:
 					_commit_stroke()
 				is_dragging_stitch = false
+				has_last_stitch_pos = false
 				is_panning = false
 			accept_event()
 			return
@@ -226,7 +233,22 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 		elif is_dragging_stitch and tool_mode != "pan":
-			_apply_at(mm.position)
+			var changed := false
+			if has_last_stitch_pos:
+				var step := maxf(4.0, get_cell_size() * 0.25)
+				var dist := last_stitch_pos.distance_to(mm.position)
+				var steps := maxi(1, int(ceil(dist / step)))
+				for i in range(1, steps + 1):
+					var pt := last_stitch_pos.lerp(mm.position, float(i) / float(steps))
+					if _apply_at_cell(pt):
+						changed = true
+			else:
+				changed = _apply_at_cell(mm.position)
+			last_stitch_pos = mm.position
+			has_last_stitch_pos = true
+			if changed:
+				_emit_stats()
+				queue_redraw()
 			accept_event()
 			return
 
@@ -270,28 +292,26 @@ func _zoom_at(screen_pos: Vector2, factor: float) -> void:
 	zoom = new_zoom
 	queue_redraw()
 
-func _apply_at(pos: Vector2) -> void:
+func _apply_at_cell(pos: Vector2) -> bool:
 	var cell := screen_to_cell(pos)
 	if cell.x < 0 or cell.y < 0 or cell.x >= grid_w or cell.y >= grid_h:
-		return
+		return false
 	var idx := cell.y * grid_w + cell.x
 	var target_id := int(target_grid[idx])
 	if target_id == 0:
-		return
+		return false
 
 	var old_val := int(stitched_grid[idx])
 	if tool_mode == "erase":
 		if old_val == 0:
-			return
+			return false
 		stitched_grid[idx] = 0
 		current_stroke.append([idx, old_val, 0])
-		_emit_stats()
-		queue_redraw()
-		return
+		return true
 
 	# Stitch mode
 	if old_val == target_id:
-		return
+		return false
 
 	var wrong_lock := bool(SaveManager.settings.get("wrong_color_lock", true))
 	if target_id != selected_color_id:
@@ -301,7 +321,7 @@ func _apply_at(pos: Vector2) -> void:
 				error_timer = 0.45
 				emit_signal("wrong_stitch_attempted")
 				queue_redraw()
-			return
+			return false
 		else:
 			selected_color_id = target_id
 			emit_signal("color_auto_picked", target_id)
@@ -313,8 +333,7 @@ func _apply_at(pos: Vector2) -> void:
 	if hint_cell == cell:
 		hint_cell = Vector2i(-1, -1)
 		hint_timer = 0.0
-	_emit_stats()
-	queue_redraw()
+	return true
 
 func _commit_stroke() -> void:
 	if current_stroke.is_empty():
