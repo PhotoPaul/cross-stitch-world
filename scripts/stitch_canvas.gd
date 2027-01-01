@@ -81,44 +81,46 @@ func _generate_thread_texture(sz: int) -> ImageTexture:
 			var p_slash := (u - v) * 0.70710678
 			var p_back := (u + v) * 0.70710678
 
-			# Rounded square tuck along edges so each stitch pops upward
+			# Rounded square tuck along edges so each stitch pops upward like a plump cushion
 			var edge_d := maxf(absf(u), absf(v))
-			var seam_ao := 1.0 - smoothstep(0.37, 0.50, edge_d) * 0.42
-			var h := 0.22 * (1.0 - smoothstep(0.36, 0.50, edge_d))
+			var corner_r := Vector2(maxf(0.0, absf(u) - 0.34), maxf(0.0, absf(v) - 0.34)).length()
+			var seam_ao := 1.0 - smoothstep(0.39, 0.50, edge_d) * 0.52
+			seam_ao *= (1.0 - smoothstep(0.04, 0.16, corner_r) * 0.38)
+			var h := 0.16 * (1.0 - smoothstep(0.38, 0.50, edge_d))
 
-			# Bottom diagonal thread (\) — cylindrical cross-section
-			var r_back := 0.34
+			# Bottom diagonal thread (\) — chunky rounded bundle with 5 visible strand ridges
+			var r_back := 0.37
 			if d_back < r_back:
 				var nb := d_back / r_back
 				var cyl_b := sqrt(maxf(0.0, 1.0 - nb * nb))
-				var groove_b := 0.055 * sin(d_back * 92.0 + p_back * 8.0)
-				var hb := (0.48 + 0.14 * (1.0 - absf(p_back))) * cyl_b + groove_b * cyl_b
+				var groove_b := 0.085 * sin(d_back * 76.0 + p_back * 5.0)
+				var hb := (0.50 + 0.14 * (1.0 - absf(p_back) * 0.9)) * cyl_b + groove_b * cyl_b
 				h = maxf(h, hb)
 
-			# Soft shadow where top thread crosses over bottom thread
+			# Crisp dark shadow cast by top thread (/) over bottom thread (\)
 			var cross_shadow := 1.0
-			var r_slash := 0.33
-			if d_slash >= r_slash and d_slash < r_slash + 0.12:
-				cross_shadow = lerpf(0.68, 1.0, (d_slash - r_slash) / 0.12)
+			var r_slash := 0.35
+			if d_slash >= r_slash and d_slash < r_slash + 0.14:
+				cross_shadow = lerpf(0.56, 1.0, (d_slash - r_slash) / 0.14)
 
-			# Top diagonal thread (/) — taller cylindrical cross-section on top
+			# Top diagonal thread (/) — plump glossy bundle crossing over
 			if d_slash < r_slash:
 				var ns := d_slash / r_slash
 				var cyl_s := sqrt(maxf(0.0, 1.0 - ns * ns))
-				var groove_s := 0.065 * sin(d_slash * 96.0 + p_slash * 9.0)
-				var hs := (0.86 + 0.16 * (1.0 - absf(p_slash))) * cyl_s + groove_s * cyl_s
-				h = maxf(h, hs + 0.08 * cyl_s)
+				var groove_s := 0.095 * sin(d_slash * 80.0 + p_slash * 6.0)
+				var hs := (0.94 + 0.18 * (1.0 - absf(p_slash) * 0.85)) * cyl_s + groove_s * cyl_s
+				h = maxf(h, hs + 0.10 * cyl_s)
 				cross_shadow = 1.0
 
 			heights[idx] = h
 			ao_map[idx] = seam_ao * cross_shadow
 
-	# 2) Shade heightfield with directional top-left light + Blinn-Phong specular
+	# 2) Shade heightfield with strong directional light + glossy silky sheen
 	var img := Image.create(sz, sz, false, Image.FORMAT_RGBA8)
-	var light_dir := Vector3(-0.52, -0.62, 0.78).normalized()
+	var light_dir := Vector3(-0.48, -0.58, 0.80).normalized()
 	var view_dir := Vector3(0.0, 0.0, 1.0)
 	var half_vec := (light_dir + view_dir).normalized()
-	var bump_strength := 5.2
+	var bump_strength := 6.4
 
 	for y in range(sz):
 		var ym := maxi(0, y - 1)
@@ -133,11 +135,11 @@ func _generate_thread_texture(sz: int) -> ImageTexture:
 			var n := Vector3(-hx, -hy, 1.0).normalized()
 
 			var diff := maxf(0.0, n.dot(light_dir))
-			var spec := pow(maxf(0.0, n.dot(half_vec)), 18.0) * 0.28
-			var ambient := 0.42
+			var spec := pow(maxf(0.0, n.dot(half_vec)), 14.0) * 0.36
+			var ambient := 0.40
 
-			var lum := (ambient + diff * 0.62 + spec) * ao_map[idx]
-			lum = clampf(lum, 0.28, 1.0)
+			var lum := (ambient + diff * 0.64 + spec) * ao_map[idx]
+			lum = clampf(lum, 0.22, 1.0)
 			img.set_pixel(x, y, Color(lum, lum, lum, 1.0))
 
 	return ImageTexture.create_from_image(img)
@@ -200,6 +202,17 @@ func set_zoom_delta(factor: float) -> void:
 	pan_offset *= (new_zoom / zoom)
 	zoom = new_zoom
 	queue_redraw()
+
+func set_zoom_preset(preset: String) -> void:
+	match preset:
+		"0x":
+			fit_to_view()
+		"2x":
+			zoom = 2.0
+			queue_redraw()
+		"3x":
+			zoom = 3.0
+			queue_redraw()
 
 func get_cell_size() -> float:
 	return base_cell_size * zoom
