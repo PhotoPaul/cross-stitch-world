@@ -636,10 +636,10 @@ func _build_stitch_view() -> void:
 	d_pad.add_child(d_vbox)
 
 	palette_grid = GridContainer.new()
-	palette_grid.columns = 2
+	palette_grid.columns = 4
 	palette_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	palette_grid.add_theme_constant_override("h_separation", 10)
-	palette_grid.add_theme_constant_override("v_separation", 10)
+	palette_grid.add_theme_constant_override("h_separation", 6)
+	palette_grid.add_theme_constant_override("v_separation", 6)
 	d_vbox.add_child(palette_grid)
 	palette_bar = HBoxContainer.new() # unused compatibility stub
 
@@ -683,12 +683,13 @@ func _build_palette_bar(pal: Array) -> void:
 		var text_col := Color("#FFFFFF")
 
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(130, 130)
+		btn.custom_minimum_size = Vector2(66, 96)
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.mouse_filter = Control.MOUSE_FILTER_PASS
 		btn.clip_contents = true
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = sym + "\n0"
-		btn.add_theme_font_size_override("font_size", 32)
+		btn.add_theme_font_size_override("font_size", 22)
 		btn.add_theme_color_override("font_color", text_col)
 		btn.add_theme_color_override("font_hover_color", text_col)
 		btn.add_theme_color_override("font_pressed_color", text_col)
@@ -711,10 +712,10 @@ func _build_palette_bar(pal: Array) -> void:
 		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		lbl.add_theme_font_size_override("font_size", 32)
+		lbl.add_theme_font_size_override("font_size", 22)
 		lbl.add_theme_color_override("font_color", text_col)
 		lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-		lbl.add_theme_constant_override("outline_size", 5)
+		lbl.add_theme_constant_override("outline_size", 4)
 		btn.add_child(lbl)
 		btn.text = ""
 		btn.button_down.connect(func():
