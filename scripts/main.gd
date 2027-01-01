@@ -432,6 +432,7 @@ func _process(delta: float) -> void:
 				palette_drawer.visible = false
 			_update_tool_buttons()
 			_update_palette_selection()
+			_refresh_sidebar_swatch(cid)
 			canvas.find_nearest_unstitched(cid)
 	if is_stitch_timer_active and stitch_view != null and stitch_view.visible:
 		session_seconds += delta
@@ -680,11 +681,26 @@ func _build_palette_bar(pal: Array) -> void:
 					palette_drawer.visible = false
 				_update_tool_buttons()
 				_update_palette_selection()
+				_refresh_sidebar_swatch(cid)
 				canvas.queue_redraw()
 		)
 		palette_grid.add_child(btn)
 		palette_buttons[cid] = {"btn": btn, "col": col, "sym": sym, "text_col": text_col}
 	_update_palette_selection()
+
+func _refresh_sidebar_swatch(cid: int) -> void:
+	if not palette_buttons.has(cid):
+		return
+	var info: Dictionary = palette_buttons[cid]
+	var btn: Button = info["btn"]
+	if sidebar_sym_lbl:
+		sidebar_sym_lbl.text = String(info["sym"])
+	if sidebar_swatch_panel:
+		sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(info["col"], 4))
+	if sidebar_count_lbl:
+		var lines := btn.text.split("\n")
+		if lines.size() >= 2:
+			sidebar_count_lbl.text = lines[1]
 
 func _update_palette_selection() -> void:
 	for cid in palette_buttons.keys():

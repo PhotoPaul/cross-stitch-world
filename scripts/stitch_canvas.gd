@@ -56,6 +56,8 @@ var last_pan_pos: Vector2 = Vector2.ZERO
 var last_pinch_dist: float = 0.0
 var hint_cell: Vector2i = Vector2i(-1, -1)
 var hint_timer: float = 0.0
+var is_smooth_panning: bool = false
+var pan_target_offset: Vector2 = Vector2.ZERO
 var error_cell: Vector2i = Vector2i(-1, -1)
 var error_timer: float = 0.0
 
@@ -312,6 +314,12 @@ func _process(delta: float) -> void:
 			if _apply_at_cell(pending_stitch_pos):
 				dirty = true
 				_emit_stats()
+	if is_smooth_panning:
+		pan_offset = pan_offset.lerp(pan_target_offset, clampf(delta * 9.0, 0.0, 1.0))
+		dirty = true
+		if pan_offset.distance_to(pan_target_offset) < 1.5:
+			pan_offset = pan_target_offset
+			is_smooth_panning = false
 	if dirty:
 		queue_redraw()
 
@@ -397,6 +405,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if is_panning or is_two_finger_pan or touches.size() >= 2:
+			is_smooth_panning = false
 			if awaiting_complete_tap and mm.position.distance_to(tap_down_pos) > 18.0:
 				tap_moved = true
 			if is_panning:
@@ -566,7 +575,8 @@ func find_nearest_unstitched(color_id: int) -> void:
 		hint_timer = 2.0
 		var cell_center_from_grid := Vector2((best.x + 0.5) * cs, (best.y + 0.5) * cs)
 		var grid_half := Vector2(grid_w * cs * 0.5, grid_h * cs * 0.5)
-		pan_offset = grid_half - cell_center_from_grid
+		pan_target_offset = grid_half - cell_center_from_grid
+		is_smooth_panning = true
 		queue_redraw()
 
 func find_hint() -> void:
