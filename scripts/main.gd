@@ -854,10 +854,13 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 		if palette_buttons.has(cid):
 			var info: Dictionary = palette_buttons[cid]
 			var rem := maxi(0, int(counts[cid]["total"]) - int(counts[cid]["done"]))
-			info["btn"].visible = (rem > 0)
+			var is_done := (rem == 0)
+			info["btn"].visible = true
+			info["btn"].disabled = is_done
+			info["btn"].modulate = Color(0.22, 0.22, 0.22, 0.78) if is_done else Color.WHITE
 			if rem > 0 and next_available < 0:
 				next_available = int(cid)
-			var txt := "%s\n%s" % [String(info["sym"]), str(rem)]
+			var txt := "%s\n%s" % [String(info["sym"]), "✓" if is_done else str(rem)]
 			if info.has("lbl") and info["lbl"] != null:
 				info["lbl"].text = txt
 			else:
@@ -885,8 +888,9 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 	if selection_changed:
 		_update_palette_selection()
 
-func _on_color_auto_picked(_cid: int) -> void:
+func _on_color_auto_picked(cid: int) -> void:
 	_update_palette_selection()
+	_refresh_sidebar_swatch(cid)
 
 func _on_pattern_completed() -> void:
 	_update_tool_buttons()

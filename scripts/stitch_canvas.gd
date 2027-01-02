@@ -393,6 +393,18 @@ func _gui_input(event: InputEvent) -> void:
 				elif touches.size() >= 2 or is_two_finger_pan:
 					pending_stitch = false
 					is_dragging_stitch = false
+				elif mb.double_click and not preview_mode:
+					# Double-tap any non-selected color on the artwork to select it immediately
+					var dt_cell := screen_to_cell(mb.position)
+					if dt_cell.x >= 0 and dt_cell.y >= 0 and dt_cell.x < grid_w and dt_cell.y < grid_h:
+						var dt_idx := dt_cell.y * grid_w + dt_cell.x
+						var dt_tid := int(target_grid[dt_idx])
+						if dt_tid > 0 and dt_tid != selected_color_id:
+							selected_color_id = dt_tid
+							emit_signal("color_auto_picked", dt_tid)
+							queue_redraw()
+							accept_event()
+							return
 				else:
 					# Instant stitch on frame 0 (no delay!)
 					pending_stitch = false
