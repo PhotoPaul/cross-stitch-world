@@ -317,7 +317,7 @@ func _process(delta: float) -> void:
 				emit_signal("replay_finished")
 	if pending_stitch and not is_two_finger_pan and touches.size() < 2:
 		pending_stitch_timer += delta
-		if pending_stitch_timer >= 0.08:
+		if pending_stitch_timer >= 0.028:
 			pending_stitch = false
 			is_dragging_stitch = true
 			has_last_stitch_pos = true
@@ -427,7 +427,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 			return
 		elif pending_stitch:
-			if mm.position.distance_to(pending_stitch_pos) > 10.0:
+			if mm.position.distance_to(pending_stitch_pos) > 4.0:
 				pending_stitch = false
 				is_dragging_stitch = true
 				has_last_stitch_pos = true

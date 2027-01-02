@@ -1,7 +1,7 @@
 class_name AutoUpdater
 extends Node
 
-const CURRENT_VERSION := "1.7.0"
+const CURRENT_VERSION := "1.7.1"
 const LATEST_API_URL := "https://api.github.com/repos/PhotoPaul/cross-stitch-world/releases/latest"
 
 var check_req: HTTPRequest
