@@ -761,21 +761,19 @@ func _draw() -> void:
 		var gx1 := minf(origin.x + total_size.x, size.x)
 		for x in range(x_start, mini(grid_w, x_end + 1) + 1):
 			var px := origin.x + x * cs
-			var is_10 := (x % 10 == 0)
 			draw_line(
 				Vector2(px, gy0),
 				Vector2(px, gy1),
-				grid10_col if is_10 else grid_col,
-				2.0 if is_10 else 1.0
+				grid_col,
+				1.0
 			)
 		for y in range(y_start, mini(grid_h, y_end + 1) + 1):
 			var py := origin.y + y * cs
-			var is_10 := (y % 10 == 0)
 			draw_line(
 				Vector2(gx0, py),
 				Vector2(gx1, py),
-				grid10_col if is_10 else grid_col,
-				2.0 if is_10 else 1.0
+				grid_col,
+				1.0
 			)
 
 func _draw_cross_stitch(rect: Rect2, col: Color) -> void:
