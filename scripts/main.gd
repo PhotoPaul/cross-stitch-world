@@ -406,6 +406,7 @@ var sidebar_swatch_tex: TextureRect
 var thread_preview_tex: Texture2D
 var zoom_preset_btns: Dictionary = {}
 var palette_drawer: Control
+var palette_backdrop: Control
 var palette_grid: GridContainer
 var thumb_mystery_cover: ColorRect
 var session_seconds: float = 0.0
@@ -448,6 +449,8 @@ func _process(delta: float) -> void:
 			canvas.tool_mode = "stitch"
 			if palette_drawer:
 				palette_drawer.visible = false
+			if palette_backdrop:
+				palette_backdrop.visible = false
 			_update_tool_buttons()
 			_update_palette_selection()
 			_refresh_sidebar_swatch(cid)
@@ -554,6 +557,8 @@ func _build_stitch_view() -> void:
 		swatch_long_fired = false
 		if not was_long and palette_drawer:
 			palette_drawer.visible = not palette_drawer.visible
+			if palette_backdrop:
+				palette_backdrop.visible = palette_drawer.visible
 	)
 	col.add_child(swatch_btn)
 
@@ -624,6 +629,18 @@ func _build_stitch_view() -> void:
 	mode_pan_btn = _make_button("Pan", UI_BG, UI_TEXT, 22, 8)
 	mode_erase_btn = _make_button("Erase", UI_BG, UI_TEXT, 22, 8)
 	preview_btn = _make_button("👁", UI_BG, UI_TEXT, 22, 8)
+
+	# Transparent tap-outside backdrop to close color picker while keeping current color
+	palette_backdrop = Control.new()
+	palette_backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	palette_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	palette_backdrop.visible = false
+	palette_backdrop.gui_input.connect(func(event: InputEvent):
+		if event is InputEventMouseButton and event.pressed:
+			palette_drawer.visible = false
+			palette_backdrop.visible = false
+	)
+	add_child(palette_backdrop)
 
 	# Right-docked Color Picker Drawer (double width = 620px when open, hides back to 310px sidebar when closed)
 	palette_drawer = PanelContainer.new()
@@ -751,6 +768,8 @@ func _build_palette_bar(pal: Array) -> void:
 				canvas.tool_mode = "stitch"
 				if palette_drawer:
 					palette_drawer.visible = false
+				if palette_backdrop:
+					palette_backdrop.visible = false
 				_update_tool_buttons()
 				_update_palette_selection()
 				_refresh_sidebar_swatch(cid)
