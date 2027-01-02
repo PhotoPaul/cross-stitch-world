@@ -839,15 +839,25 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 		sidebar_pct_lbl.text = "%d%%" % pct
 	if sidebar_thumb and not current_pattern.is_empty():
 		sidebar_thumb.setup(current_pattern, canvas.stitched_grid)
+	var next_available := -1
 	for cid in counts.keys():
 		if palette_buttons.has(cid):
 			var info: Dictionary = palette_buttons[cid]
 			var rem := maxi(0, int(counts[cid]["total"]) - int(counts[cid]["done"]))
-			var txt := "%s\n%s" % [String(info["sym"]), "✓" if rem == 0 else str(rem)]
+			info["btn"].visible = (rem > 0)
+			if rem > 0 and next_available < 0:
+				next_available = int(cid)
+			var txt := "%s\n%s" % [String(info["sym"]), str(rem)]
 			if info.has("lbl") and info["lbl"] != null:
 				info["lbl"].text = txt
 			else:
 				info["btn"].text = txt
+	# If the active color just reached 0, auto-select the next remaining color
+	if counts.has(canvas.selected_color_id):
+		var cur_rem := maxi(0, int(counts[canvas.selected_color_id]["total"]) - int(counts[canvas.selected_color_id]["done"]))
+		if cur_rem == 0 and next_available >= 0:
+			canvas.selected_color_id = next_available
+			canvas.queue_redraw()
 	if counts.has(canvas.selected_color_id) and palette_buttons.has(canvas.selected_color_id):
 		var sel_id := canvas.selected_color_id
 		var sel_info: Dictionary = palette_buttons[sel_id]
