@@ -388,10 +388,15 @@ func _gui_input(event: InputEvent) -> void:
 					pending_stitch = false
 					is_dragging_stitch = false
 				else:
-					# Delay stitching briefly so a second finger landing for pan never stitches
-					pending_stitch = true
-					pending_stitch_pos = mb.position
-					pending_stitch_timer = 0.0
+					# Instant stitch on frame 0 (no delay!)
+					pending_stitch = false
+					is_dragging_stitch = true
+					has_last_stitch_pos = true
+					last_stitch_pos = mb.position
+					current_stroke = []
+					if _apply_at_cell(mb.position):
+						_emit_stats()
+						queue_redraw()
 			else:
 				if awaiting_complete_tap and not tap_moved and touches.size() < 2:
 					is_panning = false

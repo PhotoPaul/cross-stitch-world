@@ -1,24 +1,35 @@
 class_name AutoUpdater
 extends Node
 
-const CURRENT_VERSION := "1.7.2"
+const CURRENT_VERSION := "1.7.3"
 const LATEST_API_URL := "https://api.github.com/repos/PhotoPaul/cross-stitch-world/releases/latest"
+const UPDATE_APK_PATH := "user://updates/update.apk"
 
 var check_req: HTTPRequest
+var dl_req: HTTPRequest
+var is_downloading: bool = false
 var target_version: String = ""
 var apk_download_url: String = ""
 
 var overlay: ColorRect
 var title_lbl: Label
 var status_lbl: Label
-var download_btn: Button
-var close_btn: Button
+var progress_bar: ProgressBar
+var fallback_btn: Button
+var cancel_btn: Button
 
 func _ready() -> void:
+	DirAccess.make_dir_recursive_absolute("user://updates")
 	check_req = HTTPRequest.new()
 	check_req.timeout = 12.0
 	check_req.request_completed.connect(_on_check_completed)
 	add_child(check_req)
+
+	dl_req = HTTPRequest.new()
+	dl_req.download_file = UPDATE_APK_PATH
+	dl_req.timeout = 120.0
+	dl_req.request_completed.connect(_on_download_completed)
+	add_child(dl_req)
 
 	_build_overlay()
 
@@ -60,51 +71,53 @@ func _build_overlay() -> void:
 	panel.add_child(pad)
 
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 18)
+	vbox.add_theme_constant_override("separation", 16)
 	pad.add_child(vbox)
 
 	title_lbl = Label.new()
-	title_lbl.text = "Update Available"
+	title_lbl.text = "Updating Cross-Stitch World"
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_size_override("font_size", 36)
+	title_lbl.add_theme_font_size_override("font_size", 34)
 	title_lbl.add_theme_color_override("font_color", Color("#2E241C"))
 	vbox.add_child(title_lbl)
 
 	status_lbl = Label.new()
-	status_lbl.text = ""
+	status_lbl.text = "Downloading update... 0%"
 	status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD
 	status_lbl.add_theme_font_size_override("font_size", 26)
 	status_lbl.add_theme_color_override("font_color", Color("#5B4E42"))
 	vbox.add_child(status_lbl)
 
-	download_btn = Button.new()
-	download_btn.text = "Download Update"
-	download_btn.custom_minimum_size = Vector2(0, 72)
-	download_btn.add_theme_font_size_override("font_size", 28)
-	var dsb := StyleBoxFlat.new()
-	dsb.bg_color = Color("#8BC53F")
-	dsb.corner_radius_top_left = 14
-	dsb.corner_radius_top_right = 14
-	dsb.corner_radius_bottom_left = 14
-	dsb.corner_radius_bottom_right = 14
-	download_btn.add_theme_stylebox_override("normal", dsb)
-	download_btn.add_theme_color_override("font_color", Color.WHITE)
-	download_btn.pressed.connect(func():
+	progress_bar = ProgressBar.new()
+	progress_bar.min_value = 0
+	progress_bar.max_value = 100
+	progress_bar.value = 0
+	progress_bar.show_percentage = true
+	progress_bar.custom_minimum_size = Vector2(0, 36)
+	vbox.add_child(progress_bar)
+
+	fallback_btn = Button.new()
+	fallback_btn.text = "Open APK in Browser"
+	fallback_btn.visible = false
+	fallback_btn.custom_minimum_size = Vector2(0, 62)
+	fallback_btn.add_theme_font_size_override("font_size", 26)
+	fallback_btn.pressed.connect(func():
 		if not apk_download_url.is_empty():
 			OS.shell_open(apk_download_url)
-		overlay.visible = false
 	)
-	vbox.add_child(download_btn)
+	vbox.add_child(fallback_btn)
 
-	close_btn = Button.new()
-	close_btn.text = "Later"
-	close_btn.custom_minimum_size = Vector2(0, 62)
-	close_btn.add_theme_font_size_override("font_size", 26)
-	close_btn.pressed.connect(func():
+	cancel_btn = Button.new()
+	cancel_btn.text = "Cancel"
+	cancel_btn.custom_minimum_size = Vector2(0, 62)
+	cancel_btn.add_theme_font_size_override("font_size", 26)
+	cancel_btn.pressed.connect(func():
+		dl_req.cancel_request()
+		is_downloading = false
 		overlay.visible = false
 	)
-	vbox.add_child(close_btn)
+	vbox.add_child(cancel_btn)
 
 func _start_check() -> void:
 	var headers := ["User-Agent: CrossStitchWorld-App"]
@@ -147,6 +160,39 @@ func _on_check_completed(result: int, response_code: int, _headers: PackedString
 	if apk_download_url.is_empty():
 		return
 	target_version = tag
-	title_lbl.text = "Update %s Available" % target_version
-	status_lbl.text = "Tap Download Update to open the latest APK in your browser (current: v%s)." % CURRENT_VERSION
+	is_downloading = true
 	overlay.visible = true
+	fallback_btn.visible = false
+	cancel_btn.text = "Cancel"
+	title_lbl.text = "Updating to %s" % target_version
+	status_lbl.text = "Downloading %s... 0%%" % target_version
+	progress_bar.value = 0
+	var headers := ["User-Agent: CrossStitchWorld-App"]
+	dl_req.request(apk_download_url, headers)
+
+func _process(_delta: float) -> void:
+	if not is_downloading:
+		return
+	var body_size := dl_req.get_body_size()
+	var dl_bytes := dl_req.get_downloaded_bytes()
+	if body_size > 0:
+		var pct := int(clampf(100.0 * float(dl_bytes) / float(body_size), 0.0, 100.0))
+		progress_bar.value = pct
+		status_lbl.text = "Downloading %s... %d%%" % [target_version, pct]
+	elif dl_bytes > 0:
+		var mb := float(dl_bytes) / (1024.0 * 1024.0)
+		status_lbl.text = "Downloading %s... %.1f MB" % [target_version, mb]
+
+func _on_download_completed(result: int, response_code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	is_downloading = false
+	if result != HTTPRequest.RESULT_SUCCESS or response_code != 200:
+		status_lbl.text = "Download failed (HTTP %d)." % response_code
+		fallback_btn.visible = true
+		cancel_btn.text = "Close"
+		return
+	progress_bar.value = 100
+	status_lbl.text = "Downloaded %s! Launching installer..." % target_version
+	var abs_path := ProjectSettings.globalize_path(UPDATE_APK_PATH)
+	OS.shell_open(abs_path)
+	fallback_btn.visible = true
+	cancel_btn.text = "Close"
