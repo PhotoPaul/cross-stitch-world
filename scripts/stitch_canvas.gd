@@ -588,13 +588,10 @@ func find_nearest_unstitched(color_id: int) -> void:
 	if best.x >= 0:
 		hint_cell = best
 		hint_timer = 2.0
-		# Place the target square near the top-left of the screen with a little padding
-		var pad_px := cs * 1.25
-		var total_w := grid_w * cs
-		var total_h := grid_h * cs
-		var desired_origin := Vector2(pad_px - best.x * cs, pad_px - best.y * cs)
-		var centered_origin := (size - Vector2(total_w, total_h)) * 0.5
-		pan_target_offset = desired_origin - centered_origin
+		# Place the target square in the exact middle center of the art canvas
+		var cell_center_from_grid := Vector2((best.x + 0.5) * cs, (best.y + 0.5) * cs)
+		var grid_half := Vector2(grid_w * cs * 0.5, grid_h * cs * 0.5)
+		pan_target_offset = grid_half - cell_center_from_grid
 		is_smooth_panning = true
 		queue_redraw()
 
