@@ -621,6 +621,18 @@ func _build_stitch_view() -> void:
 	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(sp)
 
+	# Centered background media play/pause button at bottom of right sidebar
+	var media_center := CenterContainer.new()
+	col.add_child(media_center)
+
+	var media_btn := _make_button("⏯", Color("#446897"), Color.WHITE, 42, 16)
+	media_btn.custom_minimum_size = Vector2(110, 74)
+	media_btn.pressed.connect(func():
+		if Engine.has_singleton("ApkInstaller"):
+			Engine.get_singleton("ApkInstaller").call("toggleMediaPlayPause")
+	)
+	media_center.add_child(media_btn)
+
 	# Keep hidden refs so existing helper calls remain safe
 	stitch_title_lbl = Label.new()
 	stitch_progress_lbl = Label.new()
