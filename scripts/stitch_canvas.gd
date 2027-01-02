@@ -16,6 +16,11 @@ var stitched_grid: Array = []
 var stitch_order: Array = []
 var palette_map: Dictionary = {} # color_id -> Dictionary
 
+# O(1) cached stitch counters so dragging never scans 30k+ cells
+var cached_total: int = 0
+var cached_done: int = 0
+var cached_counts: Dictionary = {} # color_id -> {"done": int, "total": int}
+
 # Completion timelapse replay state
 var is_replaying: bool = false
 var awaiting_complete_tap: bool = false
@@ -227,6 +232,7 @@ func load_pattern(p: Dictionary, saved_stitched: Array = [], saved_order: Array 
 		selected_color_id = int(p["palette"][0]["id"])
 
 	fit_to_view()
+	_recompute_stats()
 	_emit_stats()
 	queue_redraw()
 
@@ -534,6 +540,10 @@ func _apply_at_cell(pos: Vector2) -> bool:
 
 	stitched_grid[idx] = target_id
 	current_stroke.append([idx, old_val, target_id])
+	if old_val != target_id:
+		cached_done += 1
+		if cached_counts.has(target_id):
+			cached_counts[target_id]["done"] = int(cached_counts[target_id]["done"]) + 1
 	if not stitch_order.has(idx):
 		stitch_order.append(idx)
 	if hint_cell == cell:
@@ -621,25 +631,28 @@ func reset_progress() -> void:
 	preview_mode = false
 	SaveManager.delete_progress(String(pattern.get("id", "")))
 	fit_to_view(false)
+	_recompute_stats()
 	_emit_stats()
 	queue_redraw()
 
-func _emit_stats() -> void:
-	var stitched_count := 0
-	var total := 0
-	var counts: Dictionary = {}
+func _recompute_stats() -> void:
+	cached_done = 0
+	cached_total = 0
+	cached_counts.clear()
 	for entry in palette_map.values():
-		counts[int(entry["id"])] = {"done": 0, "total": 0}
+		cached_counts[int(entry["id"])] = {"done": 0, "total": 0}
 	for i in range(target_grid.size()):
 		var tid := int(target_grid[i])
 		if tid == 0:
 			continue
-		total += 1
-		counts[tid]["total"] = int(counts[tid]["total"]) + 1
+		cached_total += 1
+		cached_counts[tid]["total"] = int(cached_counts[tid]["total"]) + 1
 		if int(stitched_grid[i]) == tid:
-			stitched_count += 1
-			counts[tid]["done"] = int(counts[tid]["done"]) + 1
-	emit_signal("stitch_changed", stitched_count, total, counts)
+			cached_done += 1
+			cached_counts[tid]["done"] = int(cached_counts[tid]["done"]) + 1
+
+func _emit_stats() -> void:
+	emit_signal("stitch_changed", cached_done, cached_total, cached_counts)
 
 func _check_complete() -> void:
 	var total := 0

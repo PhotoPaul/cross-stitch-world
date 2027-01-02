@@ -853,10 +853,12 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 			else:
 				info["btn"].text = txt
 	# If the active color just reached 0, auto-select the next remaining color
+	var selection_changed := false
 	if counts.has(canvas.selected_color_id):
 		var cur_rem := maxi(0, int(counts[canvas.selected_color_id]["total"]) - int(counts[canvas.selected_color_id]["done"]))
 		if cur_rem == 0 and next_available >= 0:
 			canvas.selected_color_id = next_available
+			selection_changed = true
 			canvas.queue_redraw()
 	if counts.has(canvas.selected_color_id) and palette_buttons.has(canvas.selected_color_id):
 		var sel_id := canvas.selected_color_id
@@ -866,11 +868,12 @@ func _on_stitch_changed(stitched_count: int, total: int, counts: Dictionary) -> 
 			sidebar_sym_lbl.text = String(sel_info["sym"])
 		if sidebar_count_lbl:
 			sidebar_count_lbl.text = "✓" if sel_rem == 0 else str(sel_rem)
-		if sidebar_swatch_panel:
+		if selection_changed and sidebar_swatch_panel:
 			sidebar_swatch_panel.add_theme_stylebox_override("panel", _make_stylebox(sel_info["col"], 4))
-		if sidebar_swatch_tex:
+		if selection_changed and sidebar_swatch_tex:
 			sidebar_swatch_tex.modulate = sel_info["col"]
-	_update_palette_selection()
+	if selection_changed:
+		_update_palette_selection()
 
 func _on_color_auto_picked(_cid: int) -> void:
 	_update_palette_selection()
