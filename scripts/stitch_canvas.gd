@@ -715,17 +715,21 @@ func _draw() -> void:
 				else:
 					draw_rect(rect.grow(-1.0), Color("#B8C4D4") if (auto_hl and is_sel) else Color(bg_col))
 
-				# High-contrast selected border
+				# Clear black border around every unstitched square
 				if auto_hl and is_sel:
-					draw_rect(rect.grow(-1.0), Color("#2B4B75"), false, maxf(1.5, cs * 0.05))
+					draw_rect(rect.grow(-0.5), Color("#000000"), false, maxf(2.5, cs * 0.065))
+				else:
+					draw_rect(rect, Color("#000000"), false, maxf(1.2, cs * 0.03))
 
-				# Symbol text (bold dark for selected, soft faded for non-selected)
+				# Bold, easy-to-read symbol text
 				if cs >= 14.0:
 					var sym := String(info["symbol"])
-					var fsize := int(clampf(cs * (0.56 if is_sel else 0.44), 10.0, 34.0))
-					var s_col := Color("#0A1628") if is_sel else Color(text_col.r, text_col.g, text_col.b, 0.30)
+					var fsize := int(clampf(cs * (0.60 if is_sel else 0.50), 11.0, 36.0))
+					var s_col := Color("#000000") if is_sel else Color("#222222")
+					var o_size := 3 if is_sel else 1
 					var ts := font.get_string_size(sym, HORIZONTAL_ALIGNMENT_CENTER, -1, fsize)
 					var tpos := rect.position + Vector2((cs - ts.x) * 0.5, (cs + ts.y * 0.65) * 0.5)
+					draw_string_outline(font, tpos, sym, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, o_size, Color(0, 0, 0, 0.85 if is_sel else 0.45))
 					draw_string(font, tpos, sym, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, s_col)
 
 	# Hint highlight ring
