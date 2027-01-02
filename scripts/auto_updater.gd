@@ -1,7 +1,7 @@
 class_name AutoUpdater
 extends Node
 
-const CURRENT_VERSION := "1.7.6"
+const CURRENT_VERSION := "1.7.7"
 const LATEST_API_URL := "https://api.github.com/repos/PhotoPaul/cross-stitch-world/releases/latest"
 const UPDATE_APK_PATH := "user://updates/update.apk"
 
@@ -191,8 +191,15 @@ func _on_download_completed(result: int, response_code: int, _headers: PackedStr
 		cancel_btn.text = "Close"
 		return
 	progress_bar.value = 100
-	status_lbl.text = "Downloaded %s! Launching installer..." % target_version
 	var abs_path := ProjectSettings.globalize_path(UPDATE_APK_PATH)
-	OS.shell_open(abs_path)
-	fallback_btn.visible = true
+	if Engine.has_singleton("ApkInstaller"):
+		var err: String = str(Engine.get_singleton("ApkInstaller").call("installApk", abs_path))
+		if err != "":
+			status_lbl.text = "Install error: %s" % err
+			fallback_btn.visible = true
+		else:
+			status_lbl.text = "Launching installer for %s..." % target_version
+	else:
+		status_lbl.text = "Downloaded %s. Tap below to open." % target_version
+		fallback_btn.visible = true
 	cancel_btn.text = "Close"
